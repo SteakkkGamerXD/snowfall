@@ -11,7 +11,8 @@ moon.shadow.bias = -.0005; moon.shadow.normalBias = .04;
 scene.add(moon, moon.target);
 
 // Gentle rolling hills, calmer around the spawn point
-export const heightAt = (x, z) => (Math.sin(x * .11) * Math.cos(z * .09) * 1.3 + Math.sin(x * .047 + z * .063) * 1.6 + Math.sin(z * .23 - x * .17) * .25)
+export const LAVA = { x: 13, z: 9, r: 2.4 };
+export const heightAt = (x, z) => THREE.MathUtils.smoothstep(Math.hypot(x + 9, z - 4), 2.5, 6) * THREE.MathUtils.smoothstep(Math.hypot(x - 13, z - 9), 3.5, 8) * (Math.sin(x * .11) * Math.cos(z * .09) * 1.3 + Math.sin(x * .047 + z * .063) * 1.6 + Math.sin(z * .23 - x * .17) * .25)
   * THREE.MathUtils.smoothstep(Math.hypot(x, z), 4, 16);
 
 const colored = (g, hex) => {
@@ -39,9 +40,10 @@ function scatter(geo, n, min, max, radius, sink) {
   const m = new THREE.InstancedMesh(geo, lambert({ flatShading: true }), n);
   let cx = 0, cz = 0;
   for (let i = 0; i < n; i++) {
-    if (i % 5 === 0) { const q = 10 + rnd() * 48, t = rnd() * 6.283; cx = Math.cos(t) * q; cz = Math.sin(t) * q; }
+    if (i % 5 === 0) { const q = 10 + rnd() * 82, t = rnd() * 6.283; cx = Math.cos(t) * q; cz = Math.sin(t) * q; }
     let x = cx + (rnd() - .5) * 11, z = cz + (rnd() - .5) * 11;
-    if (Math.hypot(x, z) < 7) { x += 10; z += 8; }
+    if (Math.hypot(x, z) < 7) { x -= 10; z -= 8; }
+    if (Math.hypot(x - LAVA.x, z - LAVA.z) < 6) x += 12;
     const s = min + rnd() * (max - min);
     d.position.set(x, heightAt(x, z) - sink * s, z);
     d.scale.set(s, s * (.8 + rnd() * .5), s); d.rotation.y = rnd() * 6.283; d.updateMatrix();
@@ -114,3 +116,44 @@ export function updateSnow(t, dt, cam, focus) {
   sky.position.set(cam.x, 0, cam.z);
   moon.position.set(focus.x - 14, 22, focus.z - 10); moon.target.position.set(focus.x, 0, focus.z);
 }
+
+// Lava: flowing molten surface with a dark crust, a rock rim, rising smoke and embers
+const at = o => { o.position.set(LAVA.x, o.position.y, LAVA.z); scene.add(o); return o; };
+const lava = at(new THREE.Mesh(new THREE.CircleGeometry(LAVA.r + .1, 48).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+  uniforms: { t: snowMat.uniforms.t },
+  vertexShader: `varying vec2 p; void main(){ p = position.xz; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+  fragmentShader: `uniform float t; varying vec2 p;
+  float h(vec2 i){ return fract(sin(dot(i,vec2(127.1,311.7)))*43758.5); }
+  float n(vec2 v){ vec2 i=floor(v), f=fract(v); f=f*f*(3.-2.*f);
+    return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+1.),f.x), f.y); }
+  void main(){ vec2 q = p*1.5 + vec2(n(p+t*.15), n(p-t*.12))*1.6;
+    float v = n(q+t*.08)*.65 + n(q*2.7-t*.2)*.35, crack = 1.-smoothstep(0.,.16,abs(v-.5));
+    vec3 c = mix(vec3(.09,.015,.01), vec3(.55,.05,0.), smoothstep(.3,.7,v));
+    c = mix(c, vec3(1.,.32,.02), crack) + vec3(1.,.7,.15)*pow(crack,4.);
+    gl_FragColor = vec4(c,1.);
+    #include <colorspace_fragment>
+  }` })));
+lava.position.y = .08;
+const rim = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(.45), new THREE.MeshLambertMaterial({ color: 0x241c22, emissive: 0x2a0800, flatShading: true }), 30);
+for (let i = 0; i < 30; i++) {
+  const a = i / 30 * 6.283;
+  d.position.set(Math.cos(a) * (LAVA.r + .3), .08, Math.sin(a) * (LAVA.r + .3));
+  d.scale.set(1, .5 + Math.random() * .7, 1); d.rotation.set(Math.random(), Math.random() * 6, 0); d.updateMatrix(); rim.setMatrixAt(i, d.matrix);
+}
+at(rim);
+function plume(count, color, rise, speed, size, alpha, blending) {
+  const g = new THREE.BufferGeometry(), p = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) { const a = Math.random() * 6.283, q = Math.sqrt(Math.random()) * LAVA.r * .8; p.set([Math.cos(a) * q, Math.random(), Math.sin(a) * q], i * 3); }
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  const o = at(new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending,
+    uniforms: { t: snowMat.uniforms.t, px: snowMat.uniforms.px, color: { value: new THREE.Color(color) } },
+    vertexShader: `uniform float t, px; varying float a; void main(){ float life = fract(position.y + t*${speed.toFixed(2)});
+      vec3 q = vec3(position.x + sin(t+position.y*9.)*life*.5 + life*life*.8, .2 + life*${rise.toFixed(1)}, position.z + cos(t*.7+position.y*7.)*life*.4);
+      vec4 v = modelViewMatrix*vec4(q,1.); gl_Position = projectionMatrix*v;
+      gl_PointSize = min(180., px*${size.toFixed(1)}*(.4+life)/-v.z); a = sin(life*3.14159)*${alpha.toFixed(2)}; }`,
+    fragmentShader: `uniform vec3 color; varying float a; void main(){ gl_FragColor = vec4(color, a*smoothstep(.5,.1,length(gl_PointCoord-.5))); }` })));
+  o.frustumCulled = false;
+}
+plume(45, 0x6d6670, 5, .14, 700, .32, THREE.NormalBlending);
+plume(40, 0xff8a2a, 2.4, .4, 45, .9, THREE.AdditiveBlending);
+const heat = new THREE.PointLight(0xff5a14, 25, 12); heat.position.set(0, 1.2, 0); heat.position.y = 1.2; at(heat);

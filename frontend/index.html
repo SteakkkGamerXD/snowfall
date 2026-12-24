@@ -32,6 +32,8 @@ progress{width:240px;height:4px;accent-color:#bfdcff;margin:auto}
 #loading.done{opacity:0;pointer-events:none}
 #room,#letters{position:fixed;left:12px;top:64px}#letters{top:118px}
 #carry{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);white-space:nowrap}
+#acts{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:flex;gap:8px;white-space:nowrap}
+@media(pointer:coarse){#acts{bottom:180px;flex-wrap:wrap;justify-content:center;width:90vw}#note{bottom:290px!important}}
 #note{position:fixed;left:50%;bottom:176px;transform:translateX(-50%);white-space:nowrap}
 #tip{position:fixed;z-index:4;padding:6px 10px;pointer-events:none}
 #modal{position:fixed;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);width:min(360px,80vw);max-height:75vh;overflow:auto;padding:18px;touch-action:pan-y}
@@ -53,7 +55,7 @@ progress{width:240px;height:4px;accent-color:#bfdcff;margin:auto}
 <div id="settings" class="glass" hidden><button class="open">Close</button> <button id="full">Fullscreen</button><div id="rows"></div></div>
 <button id="room" class="glass" hidden></button><button id="letters" class="glass" hidden>✉ Letters</button><button id="note" class="glass" hidden>Leave a note</button><div id="tip" class="glass" hidden></div>
 <div id="modal" class="glass" hidden><h3 id="mtitle"></h3><div id="mbody"></div><button id="mclose">Close</button></div>
-<button id="carry" class="glass" hidden></button><button id="dance" class="glass" hidden></button>
+<div id="acts"></div>
 <div id="touch" hidden><div id="stick"><div id="knob"></div></div><button id="run">Sprint</button><button id="jump">Jump</button></div>
 <script>addEventListener('error',()=>{const s=document.getElementById('step');if(s)s.textContent='Could not load the game. Check your connection and reload.'},true)</script>
 <script type="module" src="js/main.js" onerror="document.getElementById('step').textContent='Could not load the game. Reload to try again.'"></script></body></html>

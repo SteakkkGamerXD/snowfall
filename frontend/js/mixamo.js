@@ -6,46 +6,35 @@ const models = {}, FILES = { male: 'Walking.fbx', female: 'FemaleWalk.fbx' }, HE
 const waiting = [], sin = Math.sin, PI = Math.PI;
 
 // Give an untextured model a winter outfit, coloured by which bone moves each vertex
-function paint(mesh, head, top) {
-  const g = mesh.geometry, idx = g.attributes.skinIndex, wt = g.attributes.skinWeight, n = g.attributes.position.count;
-  const colors = new Float32Array(n * 3), c = new THREE.Color(), v = new THREE.Vector3(), h = top - head.y;
-  const ankle = mesh.skeleton.bones.find(b => /LeftFoot/.test(b.name)).getWorldPosition(new THREE.Vector3()).y;
-  const knee = mesh.skeleton.bones.find(b => /LeftLeg$/.test(b.name)).getWorldPosition(new THREE.Vector3()).y;
-  let front = -Infinity; const pts = [], names = [];
+// The male mesh is made of separate pieces (hair, eyes, hoodie...), so colour it piece by piece
+function paint(mesh) {
+  const g = mesh.geometry, pos = g.attributes.position, n = pos.count, parent = [], ids = new Map(), of = [], pts = [], v = new THREE.Vector3();
+  const find = i => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  let H = 0;
   for (let i = 0; i < n; i++) {
-    let best = 0;
-    for (let j = 1; j < 4; j++) if (wt.getComponent(i, j) > wt.getComponent(i, best)) best = j;
-    names.push(mesh.skeleton.bones[idx.getComponent(i, best)].name);
-    pts.push(mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld).clone());
-    if (/Head/.test(names[i])) front = Math.max(front, pts[i].z);
+    const key = `${pos.getX(i).toFixed(4)},${pos.getY(i).toFixed(4)},${pos.getZ(i).toFixed(4)}`;
+    if (!ids.has(key)) { ids.set(key, parent.length); parent.push(parent.length); }
+    of.push(ids.get(key));
+    pts.push(mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld).clone()); H = Math.max(H, pts[i].y);
   }
-  pts.forEach((p, i) => {
-    const k = names[i];
-    let hex = 0xd92b2b;
-    if (/Head/.test(k)) {
-      hex = p.y > head.y + h * .48 || (p.z > head.z + h * .06 && p.y > head.y + h * .40) || (p.z < head.z && p.y > head.y + h * .15) ? 0x2c5f9e : 0xf2c3a0;
-      if (p.z > front - h * .3 && ((Math.abs(p.x - head.x) - h * .14) / (h * .07)) ** 2 + ((p.y - head.y - h * .36) / (h * .05)) ** 2 < 1) hex = 0x1d2333;
-    } else if (/Hand/.test(k)) hex = 0xf2c3a0;
-    else if (/UpLeg/.test(k)) hex = 0x6e2c24;
-    else if (/Leg/.test(k)) hex = p.y > knee - (knee - ankle) * .18 ? 0x6e2c24 : p.y < ankle + (knee - ankle) * .2 ? 0x55555c : 0xf2c3a0;
-    else if (/Foot|Toe/.test(k)) hex = 0x17171b;
+  for (let i = 0; i < n; i += 3) for (const j of [1, 2]) parent[find(of[i + j])] = find(of[i]);
+  const pieces = {};
+  of.forEach((id, i) => (pieces[find(id)] ||= new THREE.Box3()).expandByPoint(pts[i]));
+  const colors = new Float32Array(n * 3), c = new THREE.Color(), k = 167 / H; // thresholds are in cm for a 167 cm model
+  of.forEach((id, i) => {
+    const b = pieces[find(id)], lo = b.min.y * k, hi = b.max.y * k, y = pts[i].y * k;
+    let hex = 0xf2c3a0; // face, neck and hands
+    if (b.min.x * k > 40 || b.max.x * k < -40) { if ((b.max.x - b.min.x) * k > 20) hex = 0xd92b2b; }
+    else if (hi <= 12) hex = 0x17171b;
+    else if (lo < 20) hex = y > 45 ? 0x6e2c24 : y > 18 ? 0xf2c3a0 : 0x55555c;
+    else if (lo < 60) hex = 0x6e2c24;
+    else if (lo < 100) hex = 0xd92b2b;
+    else if (lo < 126 && hi < 138) hex = 0xf1ece4; // drawstrings
+    else if (lo >= 140) hex = hi >= 162 ? 0x2c5f9e : hi <= 146 ? 0xb8706a : 0x1d2333; // hair, mouth, eyes
     c.set(hex).toArray(colors, i * 3);
   });
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  mesh.material = new THREE.MeshLambertMaterial({ vertexColors: true });
-}
-
-function addHair(model, head, top) {
-  const h = top - head.y, mat = new THREE.MeshLambertMaterial({ color: 0x2c5f9e, flatShading: true }), bone = model.getObjectByName('mixamorigHead');
-  for (let i = 0; i < 22; i++) {
-    const a = i * 2.4, up = 1 - i / 30, q = Math.sqrt(1 - up * up);
-    const dir = new THREE.Vector3(Math.sin(a) * q, up, Math.cos(a) * q);
-    if (dir.z > .5 && dir.y < .75) dir.z *= -1; // keep the face clear
-    const s = new THREE.Mesh(new THREE.ConeGeometry(h * .13, h * .4, 5), mat);
-    s.position.set(head.x, head.y + h * .62, head.z).addScaledVector(dir, h * .36);
-    s.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-    s.updateMatrixWorld(); bone.attach(s);
-  }
+  mesh.material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
 }
 
 // Female outfit colours, matched to the reference picture: one mesh per material
@@ -90,14 +79,14 @@ export function prepare(kind, model) {
   model.traverse(o => {
     if (!o.isMesh) return;
     o.castShadow = true; o.frustumCulled = false;
-    if (o.isSkinnedMesh && !Array.isArray(o.material) && !o.material.map) kind === 'male' ? paint(o, head, top) : paintFemale(o, head, top);
+    if (o.isSkinnedMesh && !Array.isArray(o.material) && !o.material.map) kind === 'male' ? paint(o) : paintFemale(o, head, top);
   });
-  // The FBX already contains the hairstyle; don't add a second layer of procedural spikes.
   // Match the walk cycle to the game's 2.5 m/s so the feet slide as little as possible
   const pace = stride * scale / walk.duration, w = pace > .3 ? 2.5 / pace : 1.55;
   const grip = build(model, walk, 'hold', .1, hold).tracks.filter(t => /Arm\.quaternion/.test(t.name));
-  models[kind] = { grip, source: model, scale, speed: { idle: 1, walk: w, run: w * 1.75, jump: .35, dance: 1, carried: 1 },
-    clips: { walk, run: walk.clone(), jump: walk.clone(), idle: build(model, walk, 'idle', 8, idle), carried: build(model, walk, 'carried', 1, carried), dance: build(model, walk, 'dance', 4, kind === 'female' ? dance(1.2, .45) : dance(.7, .6)) } };
+  models[kind] = { grip, source: model, scale, speed: { idle: 1, walk: w, run: w * 1.75, jump: .35, dance: 1, carried: 1, kiss: 1, hug: 1 },
+    clips: { walk, run: walk.clone(), jump: walk.clone(), idle: build(model, walk, 'idle', 8, idle), carried: build(model, walk, 'carried', 1, carried), ...Object.fromEntries(Object.entries({ sit: [sit, 4], lie: [lie, 4], cuddle: [cuddle, 4], wave: [wave, 2], cheer: [cheer, 2], bow: [bow, 3] }).map(([n, [f, l]]) => [n, build(model, walk, n, l, f)])),
+      dance: build(model, walk, 'dance', 4, kind === 'female' ? dance(1.2, .45) : dance(.7, .6)), kiss: build(model, walk, 'kiss', 6, kiss(kind === 'female')), hug: build(model, walk, 'hug', 6, hug(kind === 'female')) } };
   for (let i = waiting.length; i--;) if (waiting[i][1] === kind) attach(...waiting.splice(i, 1)[0]);
 }
 
@@ -108,9 +97,32 @@ const arms = (fwd, bend) => ({
 const hold = () => arms(.45, 1.25);
 const carried = () => ({ ...arms(1, .8), Hips: [-.95, 0, 0], Spine2: [.2, 0, 0], Head: [.45, 0, 0],
   LeftUpLeg: [-.8, 0, 0], RightUpLeg: [-.75, 0, 0], LeftLeg: [1.5, 0, 0], RightLeg: [1.4, 0, 0] });
+// 0 → 1 as the pair leans in
+export const ease = t => { const u = Math.min(1, Math.max(0, (t - .3) / 1.3)); return u * u * (3 - 2 * u); };
+const reach = (e, fwd, bend, down) => ({
+  LeftArm: [-fwd * e, 0, -1.47 - (down - 1.47) * e], RightArm: [-fwd * e, 0, 1.47 + (down - 1.47) * e],
+  LeftForeArm: [0, -bend * e, 0], RightForeArm: [0, bend * e, 0] });
+// kiss: he bows to her and holds her waist, she lifts her chin and reaches to his shoulders
+const kiss = female => t => {
+  const e = ease(t);
+  return female ? { ...reach(e, 1.55, .9, 1.45), Spine: [.1 * e, 0, 0], Spine2: [.14 * e, 0, 0], Head: [-.34 * e, 0, .16 * e], hips: [0, 4 * e] }
+    : { ...reach(e, .75, 1.0, 1.55), Spine1: [.17 * e, 0, 0], Spine2: [.2 * e, 0, 0], Head: [0, 0, .16 * e] };
+};
+// hug: chests together, heads side by side, arms wrapped round the other's back
+const hug = female => t => {
+  const e = ease(t), rock = sin(t * PI) * .02 * e;
+  return { ...reach(e, female ? 1.7 : 1.4, female ? .85 : 1.3, female ? 1.4 : 1.75),
+    Spine1: [0, 0, .12 * e + rock], Spine2: [.05 * e, 0, .13 * e], Head: [.06 * e, 0, .16 * e] };
+};
+const sit = t => ({ ...arms(.45, .45), LeftUpLeg: [-1.5, 0, 0], RightUpLeg: [-1.5, 0, 0], LeftLeg: [1.45, 0, 0], RightLeg: [1.45, 0, 0], Head: [0, sin(t * PI / 2) * .15, 0] });
+const lie = t => ({ LeftArm: [-.05, 0, -1.45], RightArm: [-.05, 0, 1.45], Spine1: [sin(t * PI) * .025, 0, 0] });
+const cuddle = t => ({ ...arms(1.25, .8), Head: [.18, 0, 0], LeftUpLeg: [-.3, 0, 0], LeftLeg: [.4, 0, 0], Spine1: [sin(t * PI) * .03, 0, 0] });
+const wave = t => ({ LeftArm: [-.03, 0, -1.55], RightArm: [0, 0, -.6], RightForeArm: [0, 0, -1.1 - sin(t * PI * 3) * .45], Head: [0, 0, .08] });
+const cheer = t => ({ LeftArm: [0, 0, 1.1 + sin(t * PI * 4) * .2], RightArm: [0, 0, -1.1 - sin(t * PI * 4) * .2], Head: [-.2, 0, 0], hips: [0, Math.abs(sin(t * PI * 2)) * 9] });
+const bow = t => { const e = sin(Math.min(1, t / 3) * PI); return { LeftArm: [-.1 * e, 0, -1.55], RightArm: [-.6 * e, -.6 * e, 1.55], Spine: [.35 * e, 0, 0], Spine2: [.4 * e, 0, 0] }; };
 function idle(t) { // 8 s: breathing, a slow weight shift, relaxed arms and a look around
   const breath = sin(t * PI), sway = sin(t * PI / 4);
-  return { ...arms(.05 + breath * .03, .22 + breath * .05), Spine1: [breath * .025, 0, 0], Spine: [0, 0, sway * .025],
+  return { LeftArm: [-.03, 0, -1.6], RightArm: [-.03, 0, 1.6], LeftForeArm: [0, -.1 - breath * .04, 0], RightForeArm: [0, .1 + breath * .04, 0], Spine1: [breath * .025, 0, 0], Spine: [0, 0, sway * .025],
     Head: [breath * .015, sin(t * PI / 4 + 1) * .22, -sway * .04], hips: [sway * 2.5, -Math.abs(sway) * .4] };
 }
 const dance = (fwd, bend) => t => {
@@ -152,7 +164,7 @@ function attach(rig, kind) {
   rig.grip = grip.map(t => [model.getObjectByName(t.name.split('.')[0]), new THREE.Quaternion().fromArray(t.values)]); rig.body.add(model);
   rig.model = model; rig.mixer = new THREE.AnimationMixer(model); rig.actions = {};
   for (const name in clips) {
-    const a = rig.mixer.clipAction(clips[name]); a.timeScale = speed[name];
+    const a = rig.mixer.clipAction(clips[name]); a.timeScale = speed[name] ?? 1;
     a.setEffectiveWeight(name === 'idle' ? 1 : 0).play(); rig.actions[name] = a;
   }
 }
@@ -169,6 +181,7 @@ export function animateModel(rig, state, t, dt) {
   }
   rig.mixer.update(dt);
   if (rig.holding) for (const [bone, q] of rig.grip) bone.quaternion.copy(q);
-  if (state === 'dance') { rig.actions.dance.time = t % 4; rig.mixer.update(0); } // shared clock
+  if (state === 'bow') { rig.actions.bow.time = t % 3; rig.mixer.update(0); }
+  if (state === 'dance' || state === 'kiss' || state === 'hug') { rig.actions[state].time = state === 'dance' ? t % 4 : Math.min(t, 5.9); rig.mixer.update(0); } // shared clock
   rig.model.rotation.x += ((state === 'run' ? .16 : 0) - rig.model.rotation.x) * k;
 }

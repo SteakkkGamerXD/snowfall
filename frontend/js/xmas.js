@@ -29,7 +29,7 @@ const glow = new THREE.PointLight(0xffc977, 12, 12); glow.position.set(0, 3, 3);
 const envelopes = new THREE.Group(); scene.add(envelopes);
 const paper = new THREE.BoxGeometry(.42, .28, .04);
 let notes = [], socket, myName = '', owner = false;
-const describe = n => !owner || n.open ? `From ${n.name}` : `From ${n.name} · opens after 25 December`;
+const describe = n => n.open ? `From ${n.name}` : `From ${n.name} · opens after 25 December`;
 
 function panel(title, ...nodes) {
   $('modal').hidden = false; $('mtitle').textContent = title; $('mbody').replaceChildren(...nodes);
@@ -58,7 +58,7 @@ export function handle(m, ws) {
   if (m.type === 'welcome') {
     owner = m.owner; myName = m.you.name;
     const link = `${location.origin}/?room=${m.code}`;
-    $('room').hidden = false; $('letters').hidden = !owner;
+    $('room').hidden = false; $('letters').hidden = false;
     $('room').textContent = `Room ${m.code} · Copy link`;
     $('room').onclick = () => navigator.clipboard ? navigator.clipboard.writeText(link).then(() => $('room').textContent = `Room ${m.code} · Copied`) : prompt('Invite link', link);
   } else if (m.type === 'letters') {
@@ -71,7 +71,7 @@ export function handle(m, ws) {
       add(new THREE.CircleGeometry(.055, 10), 0xc0303c, 0, THREE.MeshBasicMaterial, e).position.z = .025;
     });
     if (!$('modal').hidden && $('mbody').dataset.list) list();
-  } else if (m.type === 'noted') panel(m.error || 'Your note is under the tree', el('p', m.error ? '' : 'Only the room owner can read it.'));
+  } else if (m.type === 'noted') panel(m.error || 'Your note is under the tree', el('p', m.error ? '' : 'Everyone in the room can read it after 25 December.'));
 }
 
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
@@ -83,6 +83,6 @@ export function hover(e, camera, click) {
   const n = hit.object.userData;
   Object.assign($('tip').style, { left: e.clientX + 12 + 'px', top: e.clientY - 34 + 'px' });
   $('tip').textContent = describe(n);
-  if (click && owner && n.open) { delete $('mbody').dataset.list; openNote(n); }
+  if (click && n.open) { delete $('mbody').dataset.list; openNote(n); }
 }
 export const update = p => $('note').hidden = !(p && Math.hypot(p.x, p.z) < 5);
