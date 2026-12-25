@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { scene, obstacles, heightAt, LAVA } from './world.js';
+import { scene, obstacles, heightAt, LAVA, CABIN } from './world.js';
 
 const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .15 });
 const RED = 0xa81420, GOLD = 0xe8b54a, WOOD = 0x5a3218, FUR = 0x8a5a34, CREAM = 0xf1e6d2, DARK = 0x2a1a12;
@@ -80,13 +80,21 @@ let roll = 0;
 export function drive(input, steer, dt) {
   const goal = input > 0 ? 8 * input : input * 2.5;
   ride.speed += (goal - ride.speed) * Math.min(1, dt * 1.3);
+  const oldR = ride.r, stuck = depth(ride.x, ride.z, oldR);
   ride.r -= steer * dt * 1.5 * Math.min(1, Math.abs(ride.speed) / 2) * Math.sign(ride.speed);
   const x = ride.x + Math.sin(ride.r) * ride.speed * dt, z = ride.z + Math.cos(ride.r) * ride.speed * dt;
-  const hit = [0, 2.7].some(o => {
-    const px = x + Math.sin(ride.r) * o, pz = z + Math.cos(ride.r) * o;
-    return Math.abs(px) > 90 || Math.abs(pz) > 90 || Math.hypot(px - LAVA.x, pz - LAVA.z) < LAVA.r + 1 || false;
-  });
-  if (hit) ride.speed *= -.3; else { ride.x = x; ride.z = z; }
+  // Only refuse moves that push further into something, so an overlapping sleigh can always back out
+  if (depth(x, z, ride.r) > stuck + 1e-6) { ride.r = oldR; ride.speed *= -.3; } else { ride.x = x; ride.z = z; }
+}
+// How far the sleigh and reindeer overlap trees, rocks, the cabin, lava or the map edge
+function depth(x, z, r) {
+  let sum = 0;
+  for (const o of [0, 2.7]) {
+    const px = x + Math.sin(r) * o, pz = z + Math.cos(r) * o, into = (cx, cz, min) => Math.max(0, min - Math.hypot(px - cx, pz - cz));
+    sum += Math.max(0, Math.abs(px) - 90) + Math.max(0, Math.abs(pz) - 90) + into(LAVA.x, LAVA.z, LAVA.r + 1) + into(CABIN.x, CABIN.z, 5.6);
+    for (const k of obstacles) if (k !== block) sum += into(k.x, k.z, k.r + .8);
+  }
+  return sum;
 }
 export function updateSleigh(t, dt, remote, riding) {
   const k = 1 - Math.exp(-10 * dt), before = sleigh.position.clone();
@@ -107,7 +115,10 @@ export function updateSleigh(t, dt, remote, riding) {
   block.x = p.x; block.z = p.z; block.r = riding ? 0 : 1.5;
   return moved;
 }
-// Put a seated player on the sleigh or the bed
+// Where to sit: facing direction and seat height
+export const SITS = { k: { x: 5, z: 11, r: Math.atan2(-5, -11), h: .56 }, j: { x: -5, z: -8, r: Math.atan2(5, 8), h: .56 },
+  c: { x: CABIN.x, z: CABIN.z - .9, r: Math.PI, h: .46 } };
+// Put a seated player on the sleigh, bed, bench or cushion
 export function seatPlayer(q, cuddling, u) {
   const i = +q.seat[1], s = i ? 1 : -1;
   if (q.seat[0] === 's') {
@@ -115,6 +126,10 @@ export function seatPlayer(q, cuddling, u) {
     tx.set(s * .36, .75, -.45).applyMatrix4(sleigh.matrixWorld);
     q.root.position.set(tx.x, 0, tx.z); q.root.rotation.y = sleigh.rotation.y;
     q.body.position.set(0, tx.y - .82, 0); q.body.rotation.set(0, 0, 0);
+  } else if (q.seat[0] !== 'b') { // benches and fireside cushions
+    const S = SITS[q.seat[0]], side = s * .42, x = S.x + Math.cos(S.r) * side, z = S.z - Math.sin(S.r) * side;
+    q.root.position.set(x, 0, z); q.root.rotation.y = S.r;
+    q.body.position.set(0, heightAt(S.x, S.z) + S.h - .82, 0); q.body.rotation.set(0, 0, 0);
   } else { // lying down, head on the pillow; a roll moves both together, side by side
     const turn = u > 0 ? u * Math.PI * 2 : 0, shift = u > 0 ? Math.sin(u * Math.PI * 2) * .3 : 0;
     q.root.position.set(BED.x + s * (cuddling ? .2 : .5) + shift, 0, BED.z); q.root.rotation.y = 0;

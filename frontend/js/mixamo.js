@@ -84,8 +84,9 @@ export function prepare(kind, model) {
   // Match the walk cycle to the game's 2.5 m/s so the feet slide as little as possible
   const pace = stride * scale / walk.duration, w = pace > .3 ? 2.5 / pace : 1.55;
   const grip = build(model, walk, 'hold', .1, hold).tracks.filter(t => /Arm\.quaternion/.test(t.name));
-  models[kind] = { grip, source: model, scale, speed: { idle: 1, walk: w, run: w * 1.75, jump: .35, dance: 1, carried: 1, kiss: 1, hug: 1 },
-    clips: { walk, run: walk.clone(), jump: walk.clone(), idle: build(model, walk, 'idle', 8, idle), carried: build(model, walk, 'carried', 1, carried), ...Object.fromEntries(Object.entries({ sit: [sit, 4], lie: [lie, 4], cuddle: [cuddle, 4], wave: [wave, 2], cheer: [cheer, 2], bow: [bow, 3] }).map(([n, [f, l]]) => [n, build(model, walk, n, l, f)])),
+  const reachOut = build(model, walk, 'link', .1, link).tracks.filter(t => /(Left|Right)(Arm|ForeArm|Hand)\.quaternion/.test(t.name));
+  models[kind] = { reachOut, grip, source: model, scale, speed: { idle: 1, walk: w, run: w * 1.75, jump: .35, dance: 1, carried: 1, kiss: 1, hug: 1 },
+    clips: { walk, run: walk.clone(), jump: walk.clone(), idle: build(model, walk, 'idle', 8, idle), carried: build(model, walk, 'carried', 1, carried), ...Object.fromEntries(Object.entries({ sit: [sit, 4], lie: [lie, 4], cuddle: [cuddle, 4], wave: [wave, 2], cheer: [cheer, 2], bow: [bow, 3], five: [five, 3], twirl: [twirl, 4], gaze: [gaze, 8] }).map(([n, [f, l]]) => [n, build(model, walk, n, l, f)])),
       dance: build(model, walk, 'dance', 4, kind === 'female' ? dance(1.2, .45) : dance(.7, .6)), kiss: build(model, walk, 'kiss', 6, kiss(kind === 'female')), hug: build(model, walk, 'hug', 6, hug(kind === 'female')) } };
   for (let i = waiting.length; i--;) if (waiting[i][1] === kind) attach(...waiting.splice(i, 1)[0]);
 }
@@ -117,9 +118,20 @@ const hug = female => t => {
 const sit = t => ({ ...arms(.45, .45), LeftUpLeg: [-1.5, 0, 0], RightUpLeg: [-1.5, 0, 0], LeftLeg: [1.45, 0, 0], RightLeg: [1.45, 0, 0], Head: [0, sin(t * PI / 2) * .15, 0] });
 const lie = t => ({ LeftArm: [-.05, 0, -1.45], RightArm: [-.05, 0, 1.45], Spine1: [sin(t * PI) * .025, 0, 0] });
 const cuddle = t => ({ ...arms(1.25, .8), Head: [.18, 0, 0], LeftUpLeg: [-.3, 0, 0], LeftLeg: [.4, 0, 0], Spine1: [sin(t * PI) * .03, 0, 0] });
-const wave = t => ({ LeftArm: [-.03, 0, -1.55], RightArm: [0, 0, -.6], RightForeArm: [0, 0, -1.1 - sin(t * PI * 3) * .45], Head: [0, 0, .08] });
-const cheer = t => ({ LeftArm: [0, 0, 1.1 + sin(t * PI * 4) * .2], RightArm: [0, 0, -1.1 - sin(t * PI * 4) * .2], Head: [-.2, 0, 0], hips: [0, Math.abs(sin(t * PI * 2)) * 9] });
+// A quarter twist turns raised palms from edge-on to face forward. It is split between forearm and wrist
+// so the skin doesn't pinch. 'ZYX' applies the twist along the arm first, then raises the arm
+const TWIST = -PI / 4, palm = [TWIST, 0, 0, 'ZYX'];
+const wave = t => ({ LeftArm: [-.03, 0, -1.55], RightArm: [0, 0, -.6], RightForeArm: [TWIST, 0, -1.1 - sin(t * PI * 3) * .45, 'ZYX'], RightHand: palm, Head: [0, 0, .08] });
+const cheer = t => ({ LeftArm: [0, 0, 1.1 + sin(t * PI * 4) * .2], RightArm: [0, 0, -1.1 - sin(t * PI * 4) * .2],
+  LeftForeArm: palm, RightForeArm: palm, LeftHand: palm, RightHand: palm, Head: [-.2, 0, 0], hips: [0, Math.abs(sin(t * PI * 2)) * 9] });
 const bow = t => { const e = sin(Math.min(1, t / 3) * PI); return { LeftArm: [-.1 * e, 0, -1.55], RightArm: [-.6 * e, -.6 * e, 1.55], Spine: [.35 * e, 0, 0], Spine2: [.4 * e, 0, 0] }; };
+// Synchronized emotes. high five: right hands meet at one second
+const five = t => { const e = sin(Math.min(1, t / 1) * PI / 2) * (t < 1.9 ? 1 : Math.max(0, 1 - (t - 1.9) / .7));
+  return { LeftArm: [-.03, 0, -1.57], RightArm: [0, 1.85 * e, -.75 * e + 1.57 * (1 - e) * (1 - e), 'YZX'],
+    RightForeArm: [TWIST * e, 0, 0], RightHand: [TWIST * e, 0, 0], hips: [0, Math.max(0, sin((t - .8) * PI * 2)) * (t < 1.3 ? 6 : 0)] }; };
+const twirl = t => ({ ...arms(1.25, .25), Head: [-.12, 0, sin(t * PI) * .08], hips: [0, Math.abs(sin(t * PI * 2)) * 5] });
+const gaze = t => ({ LeftArm: [-.05, 0, -1.5], RightArm: [-.05, 0, 1.5], Spine2: [-.12, 0, 0], Neck: [-.2, 0, 0], Head: [-.35, sin(t * PI / 4) * .2, 0] });
+const link = () => ({ LeftArm: [0, 0, -1.08], RightArm: [0, 0, 1.08] });
 function idle(t) { // 8 s: breathing, a slow weight shift, relaxed arms and a look around
   const breath = sin(t * PI), sway = sin(t * PI / 4);
   return { LeftArm: [-.03, 0, -1.6], RightArm: [-.03, 0, 1.6], LeftForeArm: [0, -.1 - breath * .04, 0], RightForeArm: [0, .1 + breath * .04, 0], Spine1: [breath * .025, 0, 0], Spine: [0, 0, sway * .025],
@@ -142,7 +154,8 @@ function build(source, walk, name, length, pose) {
     const key = boneName.replace('mixamorig', ''), values = [];
     bone.parent.getWorldQuaternion(parent);
     for (const t of times) {
-      e.set(...(pose(t)[key] || [0, 0, 0]));
+      const [x, y, z, order = 'XYZ'] = pose(t)[key] || [0, 0, 0];
+      e.set(x, y, z, order);
       q.copy(parent).invert().multiply(new THREE.Quaternion().setFromEuler(e)).multiply(parent).multiply(bone.quaternion);
       q.toArray(values, values.length);
     }
@@ -158,10 +171,19 @@ function build(source, walk, name, length, pose) {
 }
 
 function attach(rig, kind) {
-  const { source, clips, scale, speed, grip } = models[kind];
+  const { source, clips, scale, speed, grip, reachOut } = models[kind];
   const model = clone(source); model.scale.multiplyScalar(scale);
   rig.hips.visible = false;
   rig.grip = grip.map(t => [model.getObjectByName(t.name.split('.')[0]), new THREE.Quaternion().fromArray(t.values)]); rig.body.add(model);
+  const pick = side => reachOut.filter(t => t.name.includes(side)).map(t => [model.getObjectByName(t.name.split('.')[0]), new THREE.Quaternion().fromArray(t.values)]);
+  rig.reach = { 1: pick('Left'), [-1]: pick('Right') };
+  // Remember where the head and chest are, for wearable accessories
+  model.updateMatrixWorld(true);
+  rig.bones = Object.fromEntries(['Head', 'Spine2'].map(n => {
+    const b = model.getObjectByName('mixamorig' + n), root = rig.body.getWorldQuaternion(new THREE.Quaternion()).invert();
+    return [n, { b, rest: root.multiply(b.getWorldQuaternion(new THREE.Quaternion())).invert() }];
+  }));
+  rig.bones.Head.top = model.getObjectByName('mixamorigHeadTop_End');
   rig.model = model; rig.mixer = new THREE.AnimationMixer(model); rig.actions = {};
   for (const name in clips) {
     const a = rig.mixer.clipAction(clips[name]); a.timeScale = speed[name] ?? 1;
@@ -181,6 +203,8 @@ export function animateModel(rig, state, t, dt) {
   }
   rig.mixer.update(dt);
   if (rig.holding) for (const [bone, q] of rig.grip) bone.quaternion.copy(q);
+  if (rig.handSide) for (const [bone, q] of rig.reach[rig.handSide]) bone.quaternion.copy(q);
+  if (state === 'five' || state === 'twirl' || state === 'gaze') { rig.actions[state].time = state === 'twirl' ? t % 4 : Math.min(t, state === 'five' ? 2.9 : 7.9); rig.mixer.update(0); }
   if (state === 'bow') { rig.actions.bow.time = t % 3; rig.mixer.update(0); }
   if (state === 'dance' || state === 'kiss' || state === 'hug') { rig.actions[state].time = state === 'dance' ? t % 4 : Math.min(t, 5.9); rig.mixer.update(0); } // shared clock
   rig.model.rotation.x += ((state === 'run' ? .16 : 0) - rig.model.rotation.x) * k;

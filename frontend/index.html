@@ -32,8 +32,6 @@ progress{width:240px;height:4px;accent-color:#bfdcff;margin:auto}
 #loading.done{opacity:0;pointer-events:none}
 #room,#letters{position:fixed;left:12px;top:64px}#letters{top:118px}
 #carry{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);white-space:nowrap}
-#acts{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:flex;gap:8px;white-space:nowrap}
-@media(pointer:coarse){#acts{bottom:180px;flex-wrap:wrap;justify-content:center;width:90vw}#note{bottom:290px!important}}
 #note{position:fixed;left:50%;bottom:176px;transform:translateX(-50%);white-space:nowrap}
 #tip{position:fixed;z-index:4;padding:6px 10px;pointer-events:none}
 #modal{position:fixed;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);width:min(360px,80vw);max-height:75vh;overflow:auto;padding:18px;touch-action:pan-y}
@@ -42,6 +40,11 @@ progress{width:240px;height:4px;accent-color:#bfdcff;margin:auto}
 [hidden]{display:none!important}
 @media(max-width:600px){#menu{top:auto;bottom:12px;transform:none}h1{font-size:30px}}
 @media(prefers-reduced-motion:reduce){#loading::before{animation:none}}
+.glass{background:#07080cd9!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;border-color:#ffffff1f!important}
+button,.act{background:#08090d;border:1px solid #ffffff2e;border-radius:999px;transition:background .25s,opacity .25s,transform .15s;animation:fade .25s}
+button:hover{background:#242833}button:active{transform:scale(.94)}@keyframes fade{from{opacity:0;transform:translateY(6px)}}
+.act{padding:9px 14px;font-size:14px;white-space:nowrap}
+@media(pointer:coarse){#note{bottom:290px!important}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head><body>
@@ -55,7 +58,8 @@ progress{width:240px;height:4px;accent-color:#bfdcff;margin:auto}
 <div id="settings" class="glass" hidden><button class="open">Close</button> <button id="full">Fullscreen</button><div id="rows"></div></div>
 <button id="room" class="glass" hidden></button><button id="letters" class="glass" hidden>✉ Letters</button><button id="note" class="glass" hidden>Leave a note</button><div id="tip" class="glass" hidden></div>
 <div id="modal" class="glass" hidden><h3 id="mtitle"></h3><div id="mbody"></div><button id="mclose">Close</button></div>
-<div id="acts"></div>
+<div id="acts" hidden></div><canvas id="map" hidden></canvas><button id="fs" class="act" aria-label="Fullscreen" hidden>⛶</button>
 <div id="touch" hidden><div id="stick"><div id="knob"></div></div><button id="run">Sprint</button><button id="jump">Jump</button></div>
-<script>addEventListener('error',()=>{const s=document.getElementById('step');if(s)s.textContent='Could not load the game. Check your connection and reload.'},true)</script>
-<script type="module" src="js/main.js" onerror="document.getElementById('step').textContent='Could not load the game. Reload to try again.'"></script></body></html>
+<script>addEventListener('error',e=>{const s=document.getElementById('step');if(s&&e.message)s.textContent='Could not load: '+e.message+' ('+(e.filename||'').split('/').pop()+':'+e.lineno+')'},true);
+addEventListener('unhandledrejection',e=>{const s=document.getElementById('step');if(s)s.textContent='Could not load: '+e.reason})</script>
+<script type="module" src="js-v18/main.js" onerror="document.getElementById('step').textContent='Could not load the game. Reload to try again.'"></script></body></html>

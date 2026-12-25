@@ -12,7 +12,10 @@ scene.add(moon, moon.target);
 
 // Gentle rolling hills, calmer around the spawn point
 export const LAVA = { x: 13, z: 9, r: 2.4 };
-export const heightAt = (x, z) => THREE.MathUtils.smoothstep(Math.hypot(x + 9, z - 4), 2.5, 6) * THREE.MathUtils.smoothstep(Math.hypot(x - 13, z - 9), 3.5, 8) * (Math.sin(x * .11) * Math.cos(z * .09) * 1.3 + Math.sin(x * .047 + z * .063) * 1.6 + Math.sin(z * .23 - x * .17) * .25)
+// Places the random forest must leave open: sleigh, bed, cabin, benches and snowman
+export const CABIN = { x: -15, z: -13, w: 3.5, d: 3 };
+const CLEAR = [[7, -3, 3.5], [7, 0, 3], [-9, 4, 3], [CABIN.x, CABIN.z, 7], [5, 11, 2.5], [-5, -8, 2.5], [-5, 13, 3.5]];
+export const heightAt = (x, z) => THREE.MathUtils.smoothstep(Math.hypot(x - CABIN.x, z - CABIN.z), 5, 9) * THREE.MathUtils.smoothstep(Math.hypot(x + 9, z - 4), 2.5, 6) * THREE.MathUtils.smoothstep(Math.hypot(x - 13, z - 9), 3.5, 8) * (Math.sin(x * .11) * Math.cos(z * .09) * 1.3 + Math.sin(x * .047 + z * .063) * 1.6 + Math.sin(z * .23 - x * .17) * .25)
   * THREE.MathUtils.smoothstep(Math.hypot(x, z), 4, 16);
 
 const colored = (g, hex) => {
@@ -44,11 +47,14 @@ function scatter(geo, n, min, max, radius, sink) {
     let x = cx + (rnd() - .5) * 11, z = cz + (rnd() - .5) * 11;
     if (Math.hypot(x, z) < 7) { x -= 10; z -= 8; }
     if (Math.hypot(x - LAVA.x, z - LAVA.z) < 6) x += 12;
+    // Hidden instead of skipped, so the rest of the forest stays where it was
+    const open = CLEAR.some(([a, b, r]) => Math.hypot(x - a, z - b) < r);
     const s = min + rnd() * (max - min);
     d.position.set(x, heightAt(x, z) - sink * s, z);
     d.scale.set(s, s * (.8 + rnd() * .5), s); d.rotation.y = rnd() * 6.283; d.updateMatrix();
+    if (open) d.matrix.makeScale(0, 0, 0);
     m.setMatrixAt(i, d.matrix); m.setColorAt(i, tint.setScalar(.82 + rnd() * .18));
-    if (radius) obstacles.push({ x, z, r: radius * s });
+    if (radius && !open) obstacles.push({ x, z, r: radius * s });
   }
   m.castShadow = m.receiveShadow = true; scene.add(m);
 }
@@ -91,17 +97,18 @@ disc.position.set(-90, 85, -140); sky.add(disc);
 
 export const snowMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
-  uniforms: { t: { value: 0 }, px: { value: 1 }, wind: { value: new THREE.Vector2() }, center: { value: new V() } },
-  vertexShader: `uniform float t, px; uniform vec2 wind; uniform vec3 center; attribute float s; varying float o;
+  uniforms: { t: { value: 0 }, px: { value: 1 }, wind: { value: new THREE.Vector2() }, center: { value: new V() }, glow: { value: 0 } },
+  vertexShader: `uniform float t, px, glow; uniform vec2 wind; uniform vec3 center; attribute float s; varying float o;
   void main(){ vec3 p = position;
     p.y = mod(p.y - t*(.4+s*1.1) - center.y, 18.) + center.y - 8.;
     p.xz += wind*(.5+s*.7) + sin(t*(.6+s) + position.zx)*.35;
     p.xz = mod(p.xz - center.xz + 20., 40.) - 20. + center.xz;
     vec4 v = modelViewMatrix*vec4(p,1.); gl_Position = projectionMatrix*v;
     gl_PointSize = px*min(11., (18.+s*s*70.)/-v.z);
-    o = (.35+.6*fract(s*7.31))*smoothstep(.5,2.5,-v.z); }`,
-  fragmentShader: `varying float o; void main(){ float d = length(gl_PointCoord-.5);
-    gl_FragColor = vec4(.86,.91,1., o*smoothstep(.5,.08,d)); }`
+    o = (.35+.6*fract(s*7.31))*smoothstep(.5,2.5,-v.z)*(1.+glow*.7); gl_PointSize *= 1.+glow*.25;
+    if (abs(p.x+15.) < 3.6 && abs(p.z+13.) < 3.1 && p.y < 4.2) o = 0.; }`,
+  fragmentShader: `uniform float glow; varying float o; void main(){ float d = length(gl_PointCoord-.5);
+    gl_FragColor = vec4(mix(vec3(.86,.91,1.), vec3(.9,1.,.97), glow), o*smoothstep(.5,.08,d)); }`
 });
 const snowGeo = new THREE.BufferGeometry();
 const pos = new Float32Array(18000), size = new Float32Array(6000).map(Math.random);

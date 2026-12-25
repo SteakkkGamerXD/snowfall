@@ -31,8 +31,8 @@ const paper = new THREE.BoxGeometry(.42, .28, .04);
 let notes = [], socket, myName = '', owner = false;
 const describe = n => n.open ? `From ${n.name}` : `From ${n.name} · opens after 25 December`;
 
-function panel(title, ...nodes) {
-  $('modal').hidden = false; $('mtitle').textContent = title; $('mbody').replaceChildren(...nodes);
+export function panel(title, ...nodes) {
+  delete $('mbody').dataset.list; $('modal').hidden = false; $('mtitle').textContent = title; $('mbody').replaceChildren(...nodes);
 }
 function el(tag, text, onclick) {
   const e = document.createElement(tag); e.textContent = text; if (onclick) e.onclick = onclick; return e;
