@@ -6,6 +6,7 @@ import { ride, drive, updateSleigh, seatPlayer, unseat, sleigh, BED } from './ri
 import * as winter from './winter.js';
 import { BEDS, SOFAS, houses, inside, updateHouses } from './house.js';
 import * as hudKit from './hud.js';
+import { setupMobile, updateMobile } from './mobile.js';
 import { modelReady, ease } from './mixamo.js';
 import { S, buildSettings, startAudio, sound, volumes, music } from './ui.js';
 import { makePlayer, animate } from './player.js';
@@ -118,7 +119,7 @@ for (const [act, [key, label]] of Object.entries(ACTS)) {
   const b = document.createElement('button');
   b.className = 'act'; b.id = 'act-' + act; b.hidden = true;
   const emote = ['wave', 'cheer', 'bow', 'jig', 'gcheer'].includes(act), [icon] = label.split(' ');
-  b.innerHTML = touch ? (emote ? icon : label) : `<kbd>${key}</kbd>${emote ? icon : label}`;
+  if (!touch) b.innerHTML = `<kbd>${key}</kbd>${emote ? icon : label}`;
   b.title = label; b.onclick = () => send(act); emote ? emoteRow.append(b) : $('acts').append(b);
 }
 const jump = () => { if (me && idleNow(me) && me.root.position.y === 0) vy = 4.5; };
@@ -144,25 +145,25 @@ const CODES = { ',': 'Comma', '.': 'Period', '[': 'BracketLeft', ']': 'BracketRi
 // inventory, first person and crosshair lock
 let fp = false, fpSeat = null, slot = 0;
 const ui = (tag, css, html = '') => { const el = document.createElement(tag); el.style.cssText = css; el.innerHTML = html; el.hidden = true; document.body.append(el); return el; };
-const bar = ui('div', `position:fixed;left:50%;bottom:${touch ? 136 : 10}px;transform:translateX(-50%);display:flex;gap:4px;z-index:2`);
+const bar = ui('div', touch ? '' : 'position:fixed;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:4px;z-index:2'); bar.id = 'hotbar';
 const slots = Array.from({ length: 9 }, (_, i) => {
-  const b = document.createElement('button'); b.style.cssText = `width:${touch ? 32 : 46}px;height:${touch ? 32 : 46}px;padding:0;border-radius:10px`;
+  const b = document.createElement('button'); if (!touch) b.style.cssText = 'width:46px;height:46px;padding:0;border-radius:10px';
   b.onclick = () => { pickSlot(i); b.blur(); }; bar.append(b); return b;
 });
-const pickSlot = i => { slot = (i + 9) % 9; slots.forEach((b, n) => b.style.borderColor = n === slot ? '#ffd36b' : ''); };
+const pickSlot = i => { slot = (i + 9) % 9; slots.forEach((b, n) => { b.classList.toggle('on', n === slot); if (!touch) b.style.borderColor = n === slot ? '#ffd36b' : ''; }); };
 pickSlot(0);
 const items = Array(9).fill(false);
 function syncBag(have) {
   let n = items.filter(Boolean).length;
   for (; n < have; n++) items[items.indexOf(false)] = true;
   for (; n > have; n--) items[items[slot] ? slot : items.lastIndexOf(true)] = false;
-  slots.forEach((b, i) => { const s = items[i] ? '❄' : String(i + 1); if (b.textContent !== s) b.textContent = s; });
+  slots.forEach((b, i) => { const s = items[i] ? '❄' : touch ? '' : String(i + 1); if (b.textContent !== s) b.textContent = s; });
 }
-const throwBtn = ui('button', `position:fixed;right:${touch ? 104 : 20}px;bottom:${touch ? 34 : 14}px;z-index:2`, touch ? '❄ Throw' : '❄ Throw (F)'); throwBtn.className = 'act';
+const throwBtn = ui('button', touch ? '' : 'position:fixed;right:20px;bottom:14px;z-index:2', '❄ Throw (F)'); throwBtn.className = 'act'; throwBtn.id = 'throw';
 throwBtn.onclick = () => { throwSnow(); throwBtn.blur(); };
 let wheelAt = 0;
 const cross = ui('div', 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);font:24px system-ui;pointer-events:none;text-shadow:0 0 3px #000', '+');
-const viewBtn = ui('button', 'position:fixed;right:116px;top:12px', '👁 View'); viewBtn.className = 'act'; viewBtn.title = 'First / third person (O)';
+const viewBtn = ui('button', touch ? '' : 'position:fixed;right:116px;top:12px', '👁 View'); viewBtn.className = 'act'; viewBtn.id = 'view'; viewBtn.title = 'First / third person (O)';
 const toggleView = () => { fp = !fp; if (fp) pitch = .2; if (!fp) pitch = THREE.MathUtils.clamp(pitch, .1, 1); };
 viewBtn.onclick = () => { toggleView(); viewBtn.blur(); };
 const locked = () => document.pointerLockElement === renderer.domElement;
@@ -183,8 +184,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => keys[e.code] = false);
 addEventListener('blur', () => Object.keys(keys).forEach(k => keys[k] = false));
 $('jump').onpointerdown = jump;
-$('run').onpointerdown = () => keys.TouchRun = true;
-$('run').onpointerup = $('run').onpointercancel = $('run').onpointerleave = () => keys.TouchRun = false;
+$('run').onpointerdown = () => keys.TouchRun = !keys.TouchRun; // tap on, tap off
 
 const canvas = renderer.domElement; let drag;
 canvas.onpointerdown = e => { if (locked()) { if (e.button === 0) throwSnow(); return; } drag = e.pointerId; canvas.setPointerCapture(drag); };
@@ -197,7 +197,7 @@ canvas.onpointermove = e => {
 canvas.onpointerup = canvas.onpointercancel = () => drag = null;
 function moveStick(e) {
   const r = $('stick').getBoundingClientRect();
-  let x = (e.clientX - r.x - 55) / 45, y = (e.clientY - r.y - 55) / 45, l = Math.max(1, Math.hypot(x, y));
+  let x = (e.clientX - r.x - r.width / 2) / 45, y = (e.clientY - r.y - r.height / 2) / 45, l = Math.max(1, Math.hypot(x, y));
   stick.x = x / l; stick.y = y / l;
   $('knob').style.transform = `translate(${stick.x * 33}px,${stick.y * 33}px)`;
 }
@@ -221,7 +221,8 @@ const frame = now => {
   if (S.preset === 3 && now - last < 31) return; // 30 FPS cap
   const dt = Math.min((now - last) / 1000, .05), t = now / 1000, k = 1 - Math.exp(-8 * dt); last = now;
   frames++;
-  if (S.preset === 3 && (detailAt += dt) > .5) { detailAt = 0; detail(); } // newly joined players if (now - since > 500) { $('fps').textContent = Math.round(frames * 1000 / (now - since)) + ' FPS'; frames = 0; since = now; }
+  if (S.preset === 3 && (detailAt += dt) > .5) { detailAt = 0; detail(); } // newly joined players
+  if (now - since > 500) { $('fps').textContent = Math.round(frames * 1000 / (now - since)) + ' FPS'; frames = 0; since = now; }
   const pair = me?.pair, dt0 = pair ? Math.max(0, (now - pair.at) / 1000) : 0;
   if (pair && now > pair.at + pair.dur + 150) send('stop');
   if (me) {
@@ -328,6 +329,7 @@ const frame = now => {
   winter.update(t);
   updateHouses(t, me?.root.position);
   hudKit.update(me, [...others.values()], camera, yaw);
+  updateMobile(me, ACTS, keys.TouchRun);
   if (pair) {
     const a = pair.angle + 1.57 + dt0 * .25, q = pair.act === 'dance' ? 3 : pair.act === 'slow' ? 2.4 : 1.8, g = heightAt(pair.x, pair.z);
     want.set(pair.x + Math.sin(a) * q, g + 1.9, pair.z + Math.cos(a) * q); look.set(pair.x, g + 1.2, pair.z);
@@ -389,6 +391,7 @@ const frame = now => {
   updateSnow(t, dt, camera.position, lookAt);
   draw();
 };
+setupMobile(ACTS);
 $('bar').value = 60; $('step').textContent = 'Preparing the snow…';
 modelReady().then(() => renderer.compileAsync(scene, camera)).catch(() => {}).then(() => {
   renderer.setAnimationLoop(now => { try { frame(now); } catch (e) { console.error(e); draw(); } }); $('bar').value = 100; $('loading').classList.add('done');

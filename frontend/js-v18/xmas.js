@@ -59,8 +59,10 @@ export function handle(m, ws) {
     owner = m.owner; myName = m.you.name;
     const link = `${location.origin}/?room=${m.code}`;
     $('room').hidden = false; $('letters').hidden = false;
-    $('room').textContent = `Room ${m.code} · Copy link`;
-    $('room').onclick = () => navigator.clipboard ? navigator.clipboard.writeText(link).then(() => $('room').textContent = `Room ${m.code} · Copied`) : prompt('Invite link', link);
+    const short = matchMedia('(pointer: coarse)').matches;
+    $('room').textContent = short ? `🔗 ${m.code}` : `Room ${m.code} · Copy link`;
+    const manual = () => prompt('Invite link', link);
+    $('room').onclick = () => navigator.clipboard ? navigator.clipboard.writeText(link).then(() => $('room').textContent = short ? '✅ Copied' : `Room ${m.code} · Copied`, manual) : manual();
   } else if (m.type === 'letters') {
     notes = m.letters;
     envelopes.clear();

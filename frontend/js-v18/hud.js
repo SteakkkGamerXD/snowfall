@@ -18,21 +18,18 @@ style.textContent = `
   kbd{display:inline-block;min-width:20px;margin-right:6px;padding:1px 4px;border-radius:6px;background:#eef4ff;color:#0b1020;box-shadow:0 3px 0 #8d9bb8;font:600 12px system-ui;text-align:center}
   #emotes .act{padding:5px}#emotes kbd{margin-right:3px}
 }
-@media(pointer:coarse){
-  #acts{position:fixed;left:50%;bottom:160px;transform:translateX(-50%);width:94vw;flex-wrap:wrap;justify-content:center;pointer-events:none;gap:5px}
-  #emotes{display:contents}
-  .act{pointer-events:auto;font-size:11px;padding:6px 9px}
-  #map{left:50%;transform:translateX(-50%);width:104px;height:104px;bottom:26px}
-}`;
+`;
 document.head.append(style);
 
-const fs = $('fs');
+const fs = $('fs'), root = document.documentElement;
+const enter = root.requestFullscreen || root.webkitRequestFullscreen;
 fs.onclick = () => {
-  const d = document, el = d.documentElement;
+  const d = document;
   if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
-  else if (el.requestFullscreen || el.webkitRequestFullscreen) (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
-  else fs.textContent = 'Not supported here';
+  else enter?.call(root);
 };
+$('full').onclick = fs.onclick;
+if (!enter) $('full').remove(); // e.g. iPhone Safari has no page fullscreen
 
 const canvas = $('map'), g = canvas.getContext('2d'), SCALE = 5.5, PX = 3;
 canvas.width = canvas.height = 340;
@@ -70,15 +67,15 @@ function minimap(me, others, yaw) {
   const at = (x, z) => { // far things stay on the rim, pointing the way
     const dx = x - p.x, dz = z - p.z;
     let mx = (dx * c - dz * s) * SCALE, my = (dx * s + dz * c) * SCALE;
-    const far = Math.max(1, Math.hypot(mx, my) / 146);
+    const far = Math.max(1, (touch ? Math.max(Math.abs(mx), Math.abs(my)) : Math.hypot(mx, my)) / 146);
     return [170 + mx / far, 170 + my / far];
   };
   g.clearRect(0, 0, 340, 340); g.save();
-  g.beginPath(); g.arc(170, 170, 168, 0, 7); g.clip(); rect(170, 170, 340, 340, '#34486e');
+  g.beginPath(); touch ? g.rect(0, 0, 340, 340) : g.arc(170, 170, 168, 0, 7); g.clip(); rect(170, 170, 340, 340, '#34486e');
   g.translate(170, 170); g.transform(c, s, -s, c, 0, 0); g.scale(SCALE / PX, SCALE / PX);
   g.drawImage(land, -(p.x + 100) * PX, -(p.z + 100) * PX); g.restore();
   const shade = g.createRadialGradient(170, 170, 90, 170, 170, 170);
-  shade.addColorStop?.(0, '#00000000'); shade.addColorStop?.(1, '#050b1acc'); g.fillStyle = shade; g.beginPath(); g.arc(170, 170, 168, 0, 7); g.fill();
+  shade.addColorStop?.(0, '#00000000'); shade.addColorStop?.(1, '#050b1acc'); g.fillStyle = shade; if (!touch) { g.beginPath(); g.arc(170, 170, 168, 0, 7); g.fill(); }
   HOUSES.forEach(([x, z]) => icons.house(...at(x, z))); icons.tree(...at(0, 0)); icons.lava(...at(LAVA.x, LAVA.z)); icons.sleigh(...at(ride.x, ride.z)); icons.bed(...at(BED.x, BED.z));
   winter.BENCHES.forEach(b => icons.bench(...at(b.x, b.z)));
   winter.BALLS.forEach(([x, z], i) => { if (!(winter.state.gone[i] > performance.now())) icons.ball(...at(x, z)); });
@@ -91,7 +88,7 @@ function minimap(me, others, yaw) {
 const v = new THREE.Vector3(), right = new THREE.Vector3();
 let drawn = 0;
 export function update(me, others, camera, yaw) {
-  canvas.hidden = !me; fs.hidden = !me;
+  canvas.hidden = !me; fs.hidden = !me || !enter;
   $('acts').hidden = !me;
   if (!me) return;
   const now = performance.now();

@@ -38,7 +38,6 @@ export function buildSettings(apply) {
     wrap.append(label, el); box.append(wrap); inputs[key] = el;
   }
   show();
-  $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
 }
 
 // Synthesized audio, no files

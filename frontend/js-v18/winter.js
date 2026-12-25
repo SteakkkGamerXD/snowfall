@@ -38,7 +38,7 @@ for (const s of [-1, 1]) { add(acc.arms, new THREE.CylinderGeometry(.025, .04, .
 for (const k in acc) man.add(acc[k]);
 
 export const state = { gone: {}, inv: {}, man: { balls: 0, deco: [] } };
-const goal = document.createElement('div'); goal.className = 'glass'; goal.hidden = true;
+const goal = document.createElement('div'); goal.className = 'glass'; goal.id = 'goal'; goal.hidden = true;
 goal.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);padding:8px 14px;text-align:center;font-size:13px;width:max-content;max-width:44vw';
 document.body.append(goal);
 export function apply(m, myId) {
@@ -49,7 +49,8 @@ export function apply(m, myId) {
   for (const k in acc) acc[k].visible = m.man.deco.includes(k);
   const have = m.inv[myId] || 0, n = m.man.balls, d = m.man.deco.length, tick = (ok, text) => (ok ? '✅ ' : '⬜ ') + text;
   goal.hidden = false;
-  goal.textContent = d === 4 ? '⛄ Your snowman is complete!' : `⛄ Build a snowman  ${tick(n + have >= 3, `Collect (bag: ${have})`)}  ${tick(n === 3, `Place ${n}/3`)}  ${tick(false, `Decorate ${d}/4`)}`;
+  if (matchMedia('(pointer: coarse)').matches) goal.textContent = d === 4 ? '⛄ Complete!' : `⛄ Bag ${have} · Built ${n}/3 · Decor ${d}/4`;
+  else goal.textContent = d === 4 ? '⛄ Your snowman is complete!' : `⛄ Build a snowman  ${tick(n + have >= 3, `Collect (bag: ${have})`)}  ${tick(n === 3, `Place ${n}/3`)}  ${tick(false, `Decorate ${d}/4`)}`;
 }
 export function update(t) {
   const now = performance.now();
