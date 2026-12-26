@@ -65,7 +65,7 @@ const icons = {
   tree: (x, y) => { for (const [k, dy] of [[17, 8], [13, -1], [9, -9]]) { g.fillStyle = '#1f7a52'; g.beginPath(); g.moveTo(x, y + dy - k); g.lineTo(x + k, y + dy + 5); g.lineTo(x - k, y + dy + 5); g.fill(); } dot(x, y - 19, 4, '#ffd36b'); },
   lava: (x, y) => { dot(x, y, 15, '#2a1d22'); dot(x, y, 11, '#ff5a14'); dot(x - 2, y - 2, 5, '#ffc43a'); },
   sleigh: (x, y) => { rect(x, y, 24, 13, '#b3141f'); rect(x, y + 10, 30, 3, '#e8b54a'); },
-  bed: (x, y) => { rect(x, y, 18, 24, '#6a3d22'); rect(x, y + 4, 14, 13, '#b3141f'); rect(x, y - 7, 12, 5, '#fff'); },
+  bed: (x, y) => { rect(x, y + 7, 4, 16, '#3f9a4a'); for (let k = 0; k < 5; k++) dot(x + Math.cos(k * 1.26) * 8, y - 5 + Math.sin(k * 1.26) * 8, 6, '#ff5f8a'); dot(x, y - 5, 5, '#ffd36b'); },
   bench: (x, y) => { rect(x, y - 4, 22, 4, '#7a4a2a'); rect(x, y + 4, 22, 6, '#96603a'); },
   ball: (x, y) => { dot(x, y, 4, '#fff'); },
   man: (x, y, done) => { dot(x, y + 6, 10, '#fff'); dot(x, y - 7, 7, '#fff'); if (done) { rect(x, y - 16, 12, 9, '#14151a'); rect(x, y - 1, 14, 4, '#c0303c'); } else { g.strokeStyle = '#4fb8ff'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 18, 0, 7); g.stroke(); } }

@@ -17,7 +17,45 @@ const bunnies = Array.from({ length: 7 }, () => {
   return { m, wait: Math.random() * 2, u: 1, from: new THREE.Vector2(), to: new THREE.Vector2() };
 });
 const free = (x, z) => Math.hypot(x - LAVA.x, z - LAVA.z) > LAVA.r + 1 && !obstacles.some(o => !o.off && Math.hypot(x - o.x, z - o.z) < (o.hw ? o.hd : o.r) + .2);
+// Deer: bigger, slower, and only now and then
+const hide = new THREE.MeshLambertMaterial({ color: 0x9a6a42, emissive: 0x1c120c }), horn = new THREE.MeshLambertMaterial({ color: 0xe0cfae });
+const deer = Array.from({ length: 2 }, (_, i) => {
+  const g = new THREE.Group(), put = (p, geo, mt, x, y, z, rx = 0, rz = 0) => { const m = new THREE.Mesh(geo, mt); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); m.castShadow = true; p.add(m); return m; };
+  put(g, new THREE.CapsuleGeometry(.24, .6, 4, 10), hide, 0, .95, 0, Math.PI / 2);
+  put(g, new THREE.CapsuleGeometry(.1, .4, 4, 8), hide, 0, 1.28, .46, .55);
+  put(g, new THREE.CapsuleGeometry(.12, .2, 4, 8), hide, 0, 1.56, .66, Math.PI / 2);
+  put(g, new THREE.SphereGeometry(.05, 8, 6), new THREE.MeshLambertMaterial({ color: 0x181010 }), 0, 1.55, .9);
+  put(g, new THREE.SphereGeometry(.11, 8, 6), horn, 0, 1.05, -.54);
+  for (const s of [-1, 1]) { put(g, new THREE.ConeGeometry(.05, .16, 6), hide, s * .14, 1.68, .56, 0, -s * .8); put(g, new THREE.CylinderGeometry(.015, .025, .38, 5), horn, s * .12, 1.83, .57, -.2, -s * .45); put(g, new THREE.CylinderGeometry(.01, .015, .18, 5), horn, s * .2, 1.91, .63, .7, -s * .2); }
+  const legs = [[-1, .3], [1, .3], [-1, -.3], [1, -.3]].map(([x, z]) => { const l = new THREE.Group(); l.position.set(x * .15, .8, z); put(l, new THREE.CylinderGeometry(.055, .035, .8, 7), hide, 0, -.4, 0); g.add(l); return l; });
+  g.visible = false; scene.add(g);
+  return { g, legs, wait: 8 + i * 30 + Math.random() * 15, rest: 0, r: 0, step: 0 };
+});
+function updateDeer(dt, p) {
+  for (const d of deer) {
+    const at = d.g.position;
+    if (!p) { d.g.visible = false; continue; }
+    if (!d.g.visible) {
+      if ((d.wait -= dt) > 0) continue;
+      const a = Math.random() * 6.283, q = 11 + Math.random() * 7, x = p.x + Math.cos(a) * q, z = p.z + Math.sin(a) * q;
+      if (free(x, z)) { at.set(x, heightAt(x, z), z); d.g.visible = true; d.r = Math.random() * 6.283; }
+      continue;
+    }
+    const gap = Math.hypot(at.x - p.x, at.z - p.z);
+    if (gap > 30) { d.g.visible = false; d.wait = 35 + Math.random() * 40; continue; }
+    const scared = gap < 5;
+    if (scared) d.r = Math.atan2(at.x - p.x, at.z - p.z);
+    else if ((d.rest -= dt) < -4) { d.rest = 2 + Math.random() * 4; d.r += Math.random() * 3 - 1.5; }
+    const speed = scared ? 4 : d.rest > 0 ? 0 : .8, x = at.x + Math.sin(d.r) * speed * dt, z = at.z + Math.cos(d.r) * speed * dt;
+    const clear = free(x, z);
+    if (!clear) d.r += 1.5; else at.set(x, heightAt(x, z), z);
+    d.step += dt * speed * 4;
+    d.g.rotation.y += Math.atan2(Math.sin(d.r - d.g.rotation.y), Math.cos(d.r - d.g.rotation.y)) * Math.min(1, dt * 6);
+    d.legs.forEach((l, i) => l.rotation.x = speed && clear ? Math.sin(d.step + (i === 1 || i === 2 ? Math.PI : 0)) * (scared ? .8 : .4) : 0);
+  }
+}
 export function updateRabbits(dt, p) {
+  updateDeer(dt, p);
   for (const b of bunnies) {
     const at = b.m.position;
     if (!p) { b.m.visible = false; continue; }

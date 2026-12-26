@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 export const touch = matchMedia('(pointer: coarse)').matches;
 
 const SOCIAL = ['dance', 'kiss', 'passion', 'hug', 'tight', 'slow', 'piggy', 'carry', 'hold', 'wave', 'cheer', 'bow', 'jig', 'gcheer'];
-const SHORT = { tight: 'Tight hug', slow: 'Slow dance', carry: 'Carry', hold: 'Hold hands', jig: 'Group dance', gcheer: 'All cheer',
+const SHORT = { buy0: 'Daisy ❄2', buy1: 'Tulip ❄4', buy2: 'Rose ❄6', tight: 'Tight hug', slow: 'Slow dance', carry: 'Carry', hold: 'Hold hands', jig: 'Group dance', gcheer: 'All cheer',
   hat: 'Hat', scarf: 'Scarf', nose: 'Face', arms: 'Arms', pick: 'Pick up', place: 'Place', melt: 'Rebuild' };
 
 const CSS = `

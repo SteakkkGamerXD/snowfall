@@ -66,7 +66,7 @@ for (const x of [-.6, .6]) mesh(sleigh, [part(tube([[x * .3, 1, .9], [x * .9, .8
 
 // ---- cosy bed ----
 export const BED = { x: -9, z: 4 };
-const bed = new THREE.Group(); bed.position.set(BED.x, heightAt(BED.x, BED.z), BED.z); scene.add(bed);
+const bed = new THREE.Group(); bed.position.set(BED.x, heightAt(BED.x, BED.z), BED.z); // template for the house beds; the spawn spot is now the flower shop
 const soft = (w, h, d, hex, x, y, z) => part(new THREE.BoxGeometry(w, h, d), hex, x, y, z);
 const frame = [soft(2.2, .3, 2.6, WOOD, 0, .2, 0), soft(2.05, .22, 2.45, CREAM, 0, .43, 0), soft(2.12, .09, 1.1, RED, 0, .53, .7),
   soft(2.14, .1, .16, CREAM, 0, .54, .18), soft(2.3, 1, .14, WOOD, 0, .6, -1.34), soft(2.3, .45, .14, WOOD, 0, .35, 1.34)];
@@ -74,8 +74,7 @@ for (const x of [-.5, .5]) frame.push(part(cap(.17, .45), 0xffffff, x, .57, -.95
 for (const x of [-1.13, 1.13]) for (const z of [-1.34, 1.34]) frame.push(part(cyl(.08, .08, 1.3), WOOD, x, .65, z), part(ball(.11), GOLD, x, 1.35, z));
 mesh(bed, frame);
 for (const b of Object.values(BEDS)) { const copy = bed.clone(); copy.position.set(b.x, heightAt(b.x, b.z), b.z); copy.userData.cull = true; scene.add(copy); obstacles.push({ x: b.x, z: b.z, r: 1.1, hw: 1.18, hd: 1.42 }); }
-const lamp = new THREE.PointLight(0xffc27a, 6, 7); lamp.position.set(0, 1.8, -1.2); bed.add(lamp);
-const bedBlock = { x: BED.x, z: BED.z, r: 1.1, hw: 1.18, hd: 1.42 }, block = { x: 0, z: 0, r: 1, hw: 1.05, hd: 2.85 }; obstacles.push(bedBlock, block);
+const bedBlock = { x: BED.x, z: BED.z, r: 1.2, hw: 1.25, hd: .6 }, block = { x: 0, z: 0, r: 1, hw: 1.05, hd: 2.85 }; obstacles.push(bedBlock, block);
 
 export const ride = { x: 7, z: -3, r: 0, speed: 0 };
 const tx = new THREE.Vector3();

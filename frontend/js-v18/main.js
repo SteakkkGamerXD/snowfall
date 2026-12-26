@@ -11,6 +11,9 @@ import * as hudKit from './hud.js';
 import { setupMobile, updateMobile } from './mobile.js';
 import { modelReady, ease, reachHand, heldBall, throwU, THROW_MS, RELEASE } from './mixamo.js';
 import { updateHands, fpBall } from './fpview.js';
+import { FLOWERS, SHOP, updateFlowers } from './flowers.js';
+import { love, ask, closeAsk, heartbreak } from './love.js';
+import { tried, say, updateTips } from './tips.js';
 import { updateRabbits } from './rabbits.js';
 import { updateFx, splat, burn } from './fx.js';
 import { S, buildSettings, startAudio, sound, volumes, music } from './ui.js';
@@ -97,7 +100,19 @@ $('play').onclick = () => {
       for (const p of everyone()) if (p.buddy === m.id) p.buddy = null;
       for (const p of everyone()) { if (p.heldBy === m.id) p.heldBy = null; if (p.holds === m.id) p.holds = null; }
       remove(m.id);
+    } else if (m.type === 'ask') {
+      ask(get(m.from)?.name || 'Your partner', FLOWERS[m.flower][1], yes => ws.send(JSON.stringify({ type: 'answer', yes })));
+    } else if (m.type === 'asked') say('Waiting for their answer… 💍');
+    else if (m.type === 'cancel') { closeAsk(); say('The moment passed. Stand close and try again'); }
+    else if (m.type === 'reject') {
+      closeAsk();
+      const a = get(m.a), b = get(m.b); if (!a || !b) return;
+      const away = Math.atan2(b.root.position.x - a.root.position.x, b.root.position.z - a.root.position.z), at = performance.now();
+      b.reject = { at, flower: m.flower, dir: away + Math.PI / 2 };
+      if (a === me) heartbreak();
+      if (b === me) love.flee = { from: at + 1300, to: at + 4800, dir: away };
     } else if (m.type === 'pair') {
+      closeAsk();
       const a = get(m.a), b = get(m.b), at = performance.now() + 300;
       if (a && b) { a.pair = { ...m, at, side: -1 }; b.pair = { ...m, at, side: 1 }; }
     } else if (m.type === 'unpair') {
@@ -122,7 +137,7 @@ const idleNow = p => p.buddy === null && !p.seat && !p.pair && p.holds === null 
 const near = () => me && idleNow(me) && [...others.values()].some(q => idleNow(q) && me.root.position.distanceTo(q.root.position) <= 2.5);
 const send = act => ws?.readyState === 1 && ws.send(JSON.stringify({ type: 'act', act }));
 const ACTS = { dance: ['E', '💃 Dance'], kiss: ['R', '💋 Kiss'], passion: ['P', '❤️ Deep kiss'], hug: ['H', '🤗 Hug'], tight: ['K', '💗 Tight hug'], slow: ['L', '💞 Slow dance'], piggy: ['U', '🎒 Piggyback'], carry: ['Q', '🫂 Carry / put down'], throw: ['F', '🤾 Throw'], stop: ['E', '✋ Stop'],
-  sleigh: ['G', '🛷 Sleigh'], bed: ['B', '🛏 Bed'], cuddle: ['C', '🥰 Cuddle'], yoga: ['0', '🧘 Yoga'], roll: ['V', '🔄 Roll'], wave: ['I', '👋 Wave'], cheer: ['J', '🎉 Cheer'], bow: ['N', '🙇 Bow'], jig: ['Y', '👯 Group dance'], gcheer: [',', '🙌 Group cheer'], hold: ['T', '🤝 Hold hands'], bench: ['X', '🪑 Bench'],
+  sleigh: ['G', '🛷 Sleigh'], bed: ['B', '🛏 Bed'], propose: ['\\', '💍 Propose'], ...Object.fromEntries(FLOWERS.map(([icon, name, cost], i) => ['buy' + i, [String(7 + i), `${icon} ${name} ❄${cost}`]])), cuddle: ['C', '🥰 Cuddle'], yoga: ['0', '🧘 Yoga'], roll: ['V', '🔄 Roll'], wave: ['I', '👋 Wave'], cheer: ['J', '🎉 Cheer'], bow: ['N', '🙇 Bow'], jig: ['Y', '👯 Group dance'], gcheer: [',', '🙌 Group cheer'], hold: ['T', '🤝 Hold hands'], bench: ['X', '🪑 Bench'],
   pick: ['Z', '❄ Pick up'], place: ['.', '⛄ Place ball'], hat: ['[', '🎩'], scarf: [']', '🧣'], nose: [';', '🥕 Face'], arms: ["'", '🌿 Arms'], melt: ['M', 'Rebuild'] };
 const emoteRow = document.createElement('div'); emoteRow.id = 'emotes'; (touch ? $('acts') : document.body).append(emoteRow);
 for (const [act, [key, label]] of Object.entries(ACTS)) {
@@ -131,6 +146,9 @@ for (const [act, [key, label]] of Object.entries(ACTS)) {
   const emote = ['wave', 'cheer', 'bow', 'jig', 'gcheer'].includes(act), [icon] = label.split(' ');
   if (!touch) b.innerHTML = `<kbd>${key}</kbd>${emote ? icon : label}`;
   b.title = label; b.onclick = () => {
+  if (act === 'propose' && !near()) say('Walk up to your partner to propose 💍');
+  const cost = act.startsWith('buy') && FLOWERS[+act[3]][2];
+  if (cost && (winter.state.inv[me.slot] || 0) < cost) say(`You need ${cost} snowballs. Collect some first ❄`);
   if (act === 'yoga') {
     if (me?.seat && 'befiklm'.includes(me.seat[0])) send('yoga');
   } else {
@@ -168,7 +186,7 @@ function flySnow(now) {
 const throwSnow = () => { if (me && (winter.state.inv[me.slot] || 0) > 0 && me.holds === null && ws?.readyState === 1) ws.send(JSON.stringify({ type: 'snow', r: yaw + Math.PI })); };
 const CODES = { '0': 'Digit0', ',': 'Comma', '.': 'Period', '[': 'BracketLeft', ']': 'BracketRight', ';': 'Semicolon', "'": 'Quote' };
 // inventory, first person and crosshair lock
-let fp = false, fpSeat = null, slot = 0;
+let fp = false, fpSeat = null, slot = 0, viewBefore = null;
 const ui = (tag, css, html = '') => { const el = document.createElement(tag); el.style.cssText = css; el.innerHTML = html; el.hidden = true; document.body.append(el); return el; };
 const bar = ui('div', ''); bar.id = 'hotbar';
 const slots = Array.from({ length: 9 }, (_, i) => {
@@ -202,7 +220,7 @@ addEventListener('keydown', e => {
   if (me && !e.repeat && e.code === 'KeyO') toggleView();
   if (me && e.code === 'Tab') { e.preventDefault(); if (!e.repeat) toggleView(); }
   keys[e.code] = true;
-  for (const [act, [key]] of Object.entries(ACTS)) if (e.code === (CODES[key] || 'Key' + key) && !e.repeat && !$('act-' + act).hidden) { send(act); break; }
+  for (const [act, [key]] of Object.entries(ACTS)) if (e.code === (CODES[key] || ({ '\\': 'Backslash', 7: 'Digit7', 8: 'Digit8', 9: 'Digit9' })[key] || 'Key' + key) && !e.repeat && !$('act-' + act).hidden) { send(act); break; }
   if (e.code === 'Space') { e.preventDefault(); jump(); }
 });
 addEventListener('keyup', e => keys[e.code] = false);
@@ -293,10 +311,15 @@ const frame = now => {
   if (now - since > 500) { $('fps').textContent = Math.round(frames * 1000 / (now - since)) + ' FPS'; frames = 0; since = now; }
   const pair = me?.pair, dt0 = pair ? Math.max(0, (now - pair.at) / 1000) : 0;
   if (pair && now > pair.at + pair.dur + 150) send('stop');
+  const proposing = pair?.act === 'propose'; // third person for the moment (Tab still works), then back
+  if (proposing && viewBefore === null) { viewBefore = fp; fp = false; }
+  else if (!proposing && viewBefore !== null) { fp = viewBefore; viewBefore = null; }
   if (me) {
     const p = me.root.position, locked = !!((me.buddy !== null && !me.lead) || me.seat || me.pair || me.heldBy !== null || me.fly);
     let x = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + stick.x, z = (keys.KeyS ? 1 : 0) - (keys.KeyW ? 1 : 0) + stick.y;
-    const len = Math.hypot(x, z), run = keys.ShiftLeft || keys.ShiftRight || keys.TouchRun;
+    const flee = love.flee && now > love.flee.from && now < love.flee.to;
+    if (flee) { x = 0; z = -1; yaw = love.flee.dir + Math.PI; }
+    const len = Math.hypot(x, z), run = flee || keys.ShiftLeft || keys.ShiftRight || keys.TouchRun;
     me.state = 'idle';
     if (!locked && len > .15) {
       const sp = (run ? 5.5 : 2.5) * dt / Math.max(1, len);
@@ -416,7 +439,16 @@ const frame = now => {
       const o = get(q.pair.a === q.slot ? q.pair.b : q.pair.a);
       q.lay = (q.kind === o?.kind ? q.pair.side < 0 : q.kind === 'male') ? -1 : 1;
     }
-    animate(q, lying ? (q.lay < 0 ? 'passion0' : 'passion1') : q.pair ? q.pair.act : by && q.back ? 'piggy' : by || q.fly ? 'carried' : q.emote && q.state === 'idle' ? q.emote.name : q.state, q.emote?.name === 'bow' ? (now - q.emote.at) / 1000 : q.pair ? Math.max(0, (now - q.pair.at) / 1000) : t, dt);
+    q.kneel = q.joy = 0;
+    if (q.pair?.act === 'propose') {
+      const P = q.pair, s = P.side, age = (now - P.at) / 1000;
+      q.root.position.set(P.x + Math.sin(P.angle) * .55 * s, q.root.position.y, P.z + Math.cos(P.angle) * .55 * s);
+      q.root.rotation.y = P.angle + (s > 0 ? Math.PI : 0); q.target.copy(q.root.position); q.r = q.root.rotation.y;
+      q.body.position.y = heightAt(q.root.position.x, q.root.position.z);
+      if (s < 0) { q.kneel = ease(Math.max(0, Math.min(1, age / 1.2, (7.8 - age) / 1))); q.body.position.y -= .45 * (q.hipY || .85) * q.kneel; }
+      else q.joy = ease(Math.max(0, Math.min(1, (age - 1.6) / .6, (3.6 - age) / .5)));
+    }
+    animate(q, lying ? (q.lay < 0 ? 'passion0' : 'passion1') : q.pair ? (q.pair.act === 'propose' ? 'idle' : q.pair.act) : by && q.back ? 'piggy' : by || q.fly ? 'carried' : q.emote && q.state === 'idle' ? q.emote.name : q.state, q.emote?.name === 'bow' ? (now - q.emote.at) / 1000 : q.pair ? Math.max(0, (now - q.pair.at) / 1000) : t, dt);
   }
   for (const q of everyone()) {
     if (q.model) q.ball ||= heldBall(q);
@@ -424,6 +456,7 @@ const frame = now => {
     if (q.ball) q.ball.visible = q.hasBall && !(q === me && q.fp);
   }
   for (const q of everyone()) if ((q.pair?.act === 'kiss' || q.pair?.act === 'passion') && q.pair.a === q.slot) embrace(q, get(q.pair.b), now);
+  updateFlowers(everyone(), winter.state.flowers, winter.state.wilt, now);
   if (preview) animate(preview, 'idle', t, dt);
   const free = near(), holding = me && me.holds !== null;
   const p = me?.root.position, inBed = !!me?.seat && 'befiklm'.includes(me.seat[0]), inSleigh = me?.seat?.[0] === 's', solo = me && idleNow(me);
@@ -432,7 +465,7 @@ const frame = now => {
   const deco = atMan && man.balls === 3;
   const show = { hold: (me && me.buddy !== null) || free, bench: onBench || (solo && [...winter.BENCHES, ...Object.values(SOFAS)].some(b => Math.hypot(p.x - b.x, p.z - b.z) <= 3)),
     jig: solo, gcheer: solo, pick: solo && winter.nearBall(p) >= 0 && (winter.state.inv[me.slot] || 0) < 9, place: atMan && man.balls < 3 && winter.state.inv[me.slot] > 0,
-    hat: deco, scarf: deco, nose: deco, arms: deco, melt: deco, sleigh: inSleigh || (solo && Math.hypot(p.x - ride.x, p.z - ride.z) <= 4), bed: inBed || (solo && [BED, ...Object.values(BEDS)].some(b => Math.hypot(p.x - b.x, p.z - b.z) <= 3)), cuddle: both, yoga: inBed, roll: both, wave: solo, cheer: solo, bow: solo };
+    hat: deco, scarf: deco, nose: deco, arms: deco, melt: deco, sleigh: inSleigh || (solo && Math.hypot(p.x - ride.x, p.z - ride.z) <= 4), propose: solo && winter.state.flowers?.[me.slot] !== undefined, ...Object.fromEntries(FLOWERS.map((f, i) => ['buy' + i, solo && Math.hypot(p.x - SHOP.x, p.z - SHOP.z) <= 3.5])), bed: inBed || (solo && [...Object.values(BEDS)].some(b => Math.hypot(p.x - b.x, p.z - b.z) <= 3)), cuddle: both, yoga: inBed, roll: both, wave: solo, cheer: solo, bow: solo };
   for (const act in ACTS) $('act-' + act).hidden = !(act in show ? show[act] : act === 'stop' ? me?.pair : act === 'carry' || act === 'piggy' ? free || holding : act === 'throw' ? holding && !others.get(me.holds)?.back : free);
   const seated = kind => me?.seat?.[0] === kind && [...others.values()].some(q => q.seat?.[0] === kind);
   music(pair || (me && (me.holding || me.heldBy !== null || me.buddy !== null || me.cuddle || me.emote?.name === 'jig' || me.emote?.name === 'roll'
@@ -454,6 +487,9 @@ const frame = now => {
     const mid = pair.mid || origin.set(pair.x, heightAt(pair.x, pair.z) + .3, pair.z);
     look.set(mid.x - dx * .2, mid.y - .04, mid.z - dz * .2);
     want.set(look.x + (sx * Math.cos(th) + dx * Math.sin(th)) * far, look.y + .34, look.z + (sz * Math.cos(th) + dz * Math.sin(th)) * far);
+  } else if (pair?.act === 'propose') { // side on and far enough to see both from head to toe
+    const a = pair.angle + 1.57 + Math.sin(dt0 * .4) * .25, q = 4.2 * Math.max(1, .8 / camera.aspect), g = heightAt(pair.x, pair.z);
+    want.set(pair.x + Math.sin(a) * q, g + 1.7, pair.z + Math.cos(a) * q); look.set(pair.x, g + .9, pair.z);
   } else if (pair) {
     const a = pair.angle + 1.57 + dt0 * .25, q = pair.act === 'dance' ? 3 : pair.act === 'slow' ? 2.4 : 1.8, g = heightAt(pair.x, pair.z);
     want.set(pair.x + Math.sin(a) * q, g + 1.9, pair.z + Math.cos(a) * q); look.set(pair.x, g + 1.2, pair.z);
@@ -482,7 +518,7 @@ const frame = now => {
     if (room) keepIn(camera.position, room);
   }
   // closer view while seated, in bed, dancing, kissing or hugging; a little closer indoors
-  const close = me && (me.pair || me.emote?.name === 'jig' || (me.seat && me.seat[0] !== 's'));
+  const close = me && ((me.pair && me.pair.act !== 'propose') || me.emote?.name === 'jig' || (me.seat && me.seat[0] !== 's'));
   const fov = deep ? 36 : fp ? S.fov + 10 : S.fov - (close ? 15 : room ? 10 : 4);
   bar.hidden = viewBtn.hidden = !me;
   if (!me) throwBtn.hidden = true;
@@ -492,7 +528,9 @@ const frame = now => {
     throwBtn.hidden = !have || me.holds !== null;
     me.fp = fp && !deep;
     const hands = fp && !deep && !!me.model && !me.seat && !me.pair && !me.fly && !me.emote && me.holds === null && me.heldBy === null && me.buddy === null;
-    updateHands(me, hands, scene, camera, t, dt, yaw, !!me.hasBall, throwU(me));
+    updateHands(me, hands, scene, camera, t, dt, yaw, !!me.hasBall, throwU(me), me.flowerType, me.pair ? 0 : winter.state.wilt?.[me.slot]);
+    if (fp) tried('view');
+    if (have) tried('pick');
     me.mats?.forEach(m => m.userData.fpCut.value = fp && !deep ? (hands ? 2 : 1) : 0); // hides your head in your view only; your shadow keeps it
     const near = fp && !deep ? .03 : .1; if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
     const inBedNow = !!me.seat && 'befiklm'.includes(me.seat[0]), kneel = inBedNow && me.yoga && me.kind === 'male';
@@ -525,6 +563,7 @@ const frame = now => {
   xmas.update(me?.root.position);
   updateSnow(t, dt, camera.position, lookAt);
   updateFx(t, dt, me, camera);
+  updateTips(now, !!me && !me.pair);
   updateRabbits(dt, me?.root.position);
   updatePerf(now, camera, everyone(), me);
   draw();

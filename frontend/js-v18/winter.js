@@ -43,7 +43,7 @@ goal.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%
 document.body.append(goal);
 export function apply(m, myId) {
   const now = performance.now();
-  state.inv = m.inv; state.man = m.man; state.gone = {};
+  state.inv = m.inv; state.man = m.man; state.flowers = m.flowers; state.wilt = Object.fromEntries(Object.entries(m.wilt || {}).map(([i, s]) => [i, now + s * 1000])); state.gone = {};
   for (const i in m.gone) state.gone[i] = now + m.gone[i] * 1000;
   parts.forEach((p, i) => p.visible = i < m.man.balls);
   for (const k in acc) acc[k].visible = m.man.deco.includes(k);

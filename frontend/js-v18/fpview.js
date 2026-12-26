@@ -1,6 +1,8 @@
 // First person hands: a separate view model fixed to the camera, like most first person games
 import * as THREE from 'three';
-import { viewArm, snowball, curve, RELEASE } from './mixamo.js';
+import { holdFlower, viewArm, snowball, curve, RELEASE } from './mixamo.js';
+import { bloom, wither, wilted } from './flowers.js';
+let flower = null, flowerType, held = null, rightArm;
 
 let root, arms, kind, roll = 0;
 export let fpBall;
@@ -12,22 +14,27 @@ function frame(dir, palm) {
 }
 function build(me, scene, camera) {
   if (root) camera.remove(root);
-  root = new THREE.Group(); camera.add(root); scene.add(camera); kind = me.kind;
+  held = flower = null; flowerType = undefined; root = new THREE.Group(); camera.add(root); scene.add(camera); kind = me.kind;
   fpBall = snowball(); root.add(fpBall);
   arms = [['Left', -1], ['Right', 1]].map(([side, s]) => {
     const { model, wrist, along } = viewArm(kind, side), g = new THREE.Group(), turn = new THREE.Group();
     model.position.sub(wrist); turn.add(model); g.add(turn); root.add(g); // g sits at the wrist
     const to = frame(new THREE.Vector3(-s * .11, .17, -.27), new THREE.Vector3(-s * .8, -.6, 0)); // palms turned inward
     turn.quaternion.setFromRotationMatrix(to.multiply(frame(along, new THREE.Vector3(0, -1, 0)).transpose()));
+    if (s > 0) rightArm = model;
     return { g, s };
   });
 }
-export function updateHands(me, show, scene, camera, t, dt, yaw, has, u) {
+export function updateHands(me, show, scene, camera, t, dt, yaw, has, u, type, end) {
   if (show && kind !== me.kind) build(me, scene, camera);
   if (root) root.visible = show;
   if (!show) { lastYaw = yaw; return; }
-  roll += ((has || u !== null ? 1 : 0) - roll) * (1 - Math.exp(-12 * dt));
-  fpBall.visible = has;
+  if (type !== flowerType) {
+    held?.open(); flower?.removeFromParent(); held = flower = null; flowerType = type;
+    if (type !== undefined) { flower = new THREE.Group(); flower.add(bloom(type)); held = holdFlower(rightArm, kind, flower, new THREE.Vector3(.2, 0, .98)); }
+  }
+  roll += (((has && !flower) || u !== null ? 1 : 0) - roll) * (1 - Math.exp(-12 * dt));
+  fpBall.visible = has && (!flower || u !== null);
   const moving = me.state === 'walk' || me.state === 'run', k = 1 - Math.exp(-8 * dt);
   w += ((moving ? 1 : 0) - w) * k;
   run += ((me.state === 'run' ? 1 : 0) - run) * k;
@@ -50,8 +57,15 @@ export function updateHands(me, show, scene, camera, t, dt, yaw, has, u) {
       g.position.z += curve(u, [[0, 0], [.35, .1], [RELEASE, -.17], [1, 0]]);
       g.rotation.x += curve(u, [[0, 0], [.35, .9], [RELEASE, -.3], [.75, -.6], [1, 0]]);
     }
+    if (flower) { g.position.x -= .03; g.position.y += .03; }
     const dir = new THREE.Vector3(-.11, .17, -.27).normalize().applyQuaternion(g.quaternion);
     g.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(dir, 1.7 * roll)); // palm up to hold the ball
     fpBall.position.copy(g.position).addScaledVector(dir, .08); fpBall.position.x -= .015; fpBall.position.y += .048;
   }
+  if (!flower) return;
+  held.close(); flower.visible = u === null; wither(flower.children[0], wilted(end));
+  // keep the stem upright on screen, leaning a little toward the middle and away from you
+  const hand = flower.parent; hand.updateWorldMatrix(true, false);
+  flower.quaternion.copy(hand.getWorldQuaternion(new THREE.Quaternion()).invert()).multiply(camera.getWorldQuaternion(new THREE.Quaternion()))
+    .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-.3, 0, .28)));
 }

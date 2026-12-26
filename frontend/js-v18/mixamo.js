@@ -241,25 +241,35 @@ const cuddle = t => ({ ...arms(1.25, .8), Head: [.18, 0, 0], LeftUpLeg: [-.3, 0,
 const yoga = (t, female = false) => {
   const breathe = sin(t * PI * 2) * 0.1;
 
-  if (female) {
-    return {
-      LeftArm: [-.48, 0, -.78],
-      RightArm: [-.48, 0, .78],
-      LeftForeArm: [-.5, -.08, -.18],
-      RightForeArm: [-.5, -.08, .18],
-      LeftHand: [-.12, 0, -.08],
-      RightHand: [-.12, 0, .08],
-      LeftUpLeg: [-2.15, .25, .65],
-      RightUpLeg: [-2.15, -.25, -.65],
-      LeftLeg: [1.35, 0, 0],
-      RightLeg: [1.35, 0, 0],
-      Spine1: [breathe, 0, 0],
-      Head: [.06, 0, 0]
-    };
-  }
+    if (female) {
+      return {
+        // Arms up and out — classic missionary hand placement
+        LeftArm: [-1.55, 0, -.55],
+        RightArm: [-1.55, 0, .55],
+        LeftForeArm: [-.35, -.10, -.12],
+        RightForeArm: [-.35, -.10, .12],
+        LeftHand: [-.10, 0, -.06],
+        RightHand: [-.10, 0, .06],
 
+        // Thighs raised and spread wide; knees nearly straight
+        LeftUpLeg: [-1.55, .30, .85],
+        RightUpLeg: [-1.55, -.30, -.85],
+        LeftLeg: [.22, 0, 0],
+        RightLeg: [.22, 0, 0],
+        LeftFoot: [.55, 0, 0],
+        RightFoot: [.55, 0, 0],
+
+        // Slight back arch with breathing, head tilted back
+        Spine1: [breathe, 0, 0],
+        Spine2: [breathe * .4, 0, 0],
+        Head: [-.08, 0, 0]
+      };
+    }
+
+    // Male: upright but leaning in toward her — chest forward and slightly toward her side,
+    // head tipped so it reads as intimate rather than neutral.
     return {
-      // Arms hanging down, hands near the thighs
+      // Arms hanging down, hands near the thighs — keep his hands from clipping her
       LeftArm: [-.15, 0, -1.4],
       RightArm: [-.15, 0, 1.4],
       LeftForeArm: [-.2, 0, 0],
@@ -275,10 +285,19 @@ const yoga = (t, female = false) => {
       LeftFoot: [.85, 0, 0],
       RightFoot: [.85, 0, 0],
 
-      Spine1: [breathe, 0, 0],
+      // --- the lean ---
+      // Forward pitch through the spine so the torso angles toward her (chest closure)
+      Spine:  [.10, 0, 0],
+      Spine1: [breathe + .12, 0, 0],
+      Spine2: [breathe * .4 + .10, 0, 0],
 
-      // Lower the body so the knees meet the mattress
-      hips: [0, -42]
+      // Slight roll toward her side (mirror this sign if she's on his other side)
+      // and a little yaw so his shoulder turns in — reads as "leaning on her"
+      Head: [.06, .08, .10],
+
+      // Lower the body so the knees meet the mattress; add a tiny forward hip pitch
+      // so the lean starts at the pelvis rather than only at the spine
+      hips: [.06, -42]
     };
 };
 
@@ -422,6 +441,26 @@ export function heldBall(rig) {
   ball.position.set(-.08, -.045, 0).applyQuaternion(bind.invert()).divideScalar(size); ball.scale.setScalar(1 / size);
   hand.add(ball); return ball;
 }
+// Put a stem through the right fist, worked out on the T-pose like the snowball. Returns a function that opens the hand again.
+export function holdFlower(model, kind, holder, up) {
+  const source = models[kind].source, bindOf = n => source.getObjectByName('mixamorig' + n).getWorldQuaternion(new THREE.Quaternion());
+  const hand = model.getObjectByName('mixamorigRightHand'), back = bindOf('RightHand').invert();
+  hand.updateWorldMatrix(true, false);
+  const size = hand.getWorldScale(new THREE.Vector3()).x;
+  holder.position.set(-.078, -.026, .004).applyQuaternion(back).divideScalar(size); holder.scale.setScalar(1 / size);
+  holder.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up.clone().normalize().applyQuaternion(back));
+  hand.add(holder);
+  const saved = [], curl = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 1);
+  model.traverse(b => {
+    const m = b.isBone && b.name.match(/RightHand(Index|Middle|Ring|Pinky)([123])$/); if (!m) return;
+    const bind = bindOf(b.name.replace('mixamorig', '')), own = source.getObjectByName(b.name).quaternion;
+    const turn = bind.clone().invert().multiply(new THREE.Quaternion().slerp(curl, [.95, 1.2, .9][m[2] - 1] * (kind === 'male' ? .15 : 1))).multiply(bind);
+    saved.push([b, b.quaternion.clone(), own.clone().multiply(turn)]);
+  });
+  const close = () => saved.forEach(([b, , q]) => b.quaternion.copy(q));
+  close();
+  return { close, open: () => saved.forEach(([b, q]) => b.quaternion.copy(q)) };
+}
 export const THROW_MS = 500, RELEASE = .55;
 // 0..1 through the throw, or null when not throwing
 export const throwU = rig => { const u = (performance.now() - rig.throwAt) / THROW_MS; return u >= 0 && u < 1 ? u : null; };
@@ -436,6 +475,14 @@ function throwArm(rig) {
   const side = new THREE.Vector3(1, 0, 0).applyQuaternion(rig.model.getWorldQuaternion(new THREE.Quaternion()));
   for (const [name, keys] of [['RightArm', [[0, 0], [.35, -3.3], [RELEASE, -1.7], [.75, -.7], [1, 0]]], ['RightForeArm', [[0, 0], [.35, -1.5], [RELEASE, -.1], [1, 0]]]])
     turnBone(rig, rig.model.getObjectByName('mixamorig' + name), new THREE.Quaternion().setFromAxisAngle(side, curve(u, keys)));
+}
+function poseLove(rig) { // one-knee proposal, and hands to the face for the partner
+  const k = rig.kneel || 0, j = rig.joy || 0; if (!k && !j) return;
+  rig.model.updateWorldMatrix(true, false);
+  const side = new THREE.Vector3(1, 0, 0).applyQuaternion(rig.model.getWorldQuaternion(new THREE.Quaternion()));
+  const pose = k ? { LeftUpLeg: -1.5 * k, LeftLeg: 1.5 * k, RightLeg: 1.55 * k, RightArm: -1.15 * k, RightForeArm: -.45 * k }
+    : { LeftArm: -.7 * j, LeftForeArm: -2 * j, RightArm: -.7 * j, RightForeArm: -2 * j };
+  for (const name in pose) turnBone(rig, rig.model.getObjectByName('mixamorig' + name), new THREE.Quaternion().setFromAxisAngle(side, pose[name]));
 }
 export function animateModel(rig, state, t, dt) {
   const moving = state === 'walk' || state === 'run', k = 1 - Math.exp(-(moving ? 10 : 7) * dt);
@@ -474,6 +521,7 @@ export function animateModel(rig, state, t, dt) {
   if (rig.hand >= 0 && rig.point) aim(rig);
   if (['idle', 'walk', 'run', 'jump', 'sit'].includes(state)) lookAround(rig, 1 - Math.exp(-12 * dt));
   throwArm(rig);
+  poseLove(rig);
   if (rig.holding) for (const [bone, q] of (rig.piggy ? rig.gripBack : rig.grip)) { rig.saved.push([bone, bone.quaternion.clone()]); bone.quaternion.copy(q); }
   if (state === 'bow') { rig.actions.bow.time = t % 3; rig.mixer.update(0); }
   if (state === 'dance' || state === 'kiss' || state === 'hug' || state === 'slow' || state === 'tight') { rig.actions[state].time = state === 'dance' ? t % 4 : state === 'slow' ? t % 8 : Math.min(t, state === 'tight' ? 7.9 : 5.9); rig.mixer.update(0); } // shared clock

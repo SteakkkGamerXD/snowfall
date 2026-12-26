@@ -1,3 +1,4 @@
+import asyncio
 import json, math, os, secrets, time
 from datetime import datetime
 from pathlib import Path
@@ -25,9 +26,11 @@ for i in range(70):  # same spiral as the client
         BALLS.append((x, z))
 gone, bags = {}, {}  # per room: collected snowballs and inventories
 HOUSES = [(-60, -28), (56, -44), (6, -70), (-105, 45), (95, 65), (-35, 112)]
-BEDS = {"b": (-9, 4), **{k: (x - 2.2, z - 1.6) for k, (x, z) in zip("efiklm", HOUSES)}}
+SHOP, PRICES, blooms = (-9, 4), (2, 4, 6), {}  # flower held by each player, per room
+wilting, tasks, asks = {}, set(), {}  # when a proposal flower dies
+BEDS = {**{k: (x - 2.2, z - 1.6) for k, (x, z) in zip("efiklm", HOUSES)}}
 SEATS = {"c": (6, 10), "d": (-11, -9), **{k: (x + 1.7, z + 0.2) for k, (x, z) in zip("ghjnop", HOUSES)}}
-DURATION = {"dance": 20000, "kiss": 6000, "passion": 14000, "hug": 7000, "slow": 24000, "tight": 8000}
+DURATION = {"dance": 20000, "kiss": 6000, "passion": 14000, "hug": 7000, "slow": 24000, "tight": 8000, "propose": 8000}
 
 def save():
     tmp = STORE.with_suffix(".tmp")
@@ -77,7 +80,44 @@ async def unpair(players, p):
 
 def winter(code):
     left = {i: t + 20 - time.time() for i, t in gone.get(code, {}).items() if t + 20 > time.time()}
-    return {"type": "winter", "gone": left, "inv": bags.get(code, {}), "man": rooms[code].setdefault("snowman", {"balls": 0, "deco": []})}
+    return {"type": "winter", "gone": left, "inv": bags.get(code, {}), "flowers": blooms.get(code, {}), "wilt": {i: t - time.time() for i, t in wilting.get(code, {}).items()}, "man": rooms[code].setdefault("snowman", {"balls": 0, "deco": []})}
+
+async def die(players, code, who, end):
+    await asyncio.sleep(end - time.time())
+    if wilting.get(code, {}).get(who) == end:  # not replaced by a new flower
+        del wilting[code][who]
+        blooms.get(code, {}).pop(who, None)
+        await cast(players, winter(code))
+
+def later(job):
+    task = asyncio.create_task(job)
+    tasks.add(task)
+    task.add_done_callback(tasks.discard)
+
+async def auto(players, code, entry):
+    await asyncio.sleep(5)
+    if asks.get(code) is entry:
+        await answer(players, code, True, rides[code])
+
+async def answer(players, code, yes, ride):
+    a, b = asks.pop(code)
+    held = blooms.get(code, {}).get(a["id"])
+    if held is None or players.get(a["id"]) is not a or players.get(b["id"]) is not b:
+        return await cast(players, {"type": "cancel"})
+    if not yes:
+        del blooms[code][a["id"]]
+        await cast(players, {"type": "reject", "a": a["id"], "b": b["id"], "flower": held})
+        return await cast(players, winter(code))
+    if a["pair"] is None and free(a) and free(b):
+        await act(players, a, "propose", ride, held)
+    if a["pair"] != b["id"]:
+        return await cast(players, {"type": "cancel"})
+    del blooms[code][a["id"]]  # the flower is now theirs
+    blooms[code][b["id"]] = held
+    wilting.setdefault(code, {}).pop(a["id"], None)
+    end = wilting[code][b["id"]] = time.time() + 20
+    later(die(players, code, b["id"], end))
+    await cast(players, winter(code))
 
 async def play(players, me, what, code):
     man, bag, taken = winter(code)["man"], bags.setdefault(code, {}), gone.setdefault(code, {})
@@ -88,6 +128,13 @@ async def play(players, me, what, code):
         if i is None or bag.get(me["id"], 0) >= 9:
             return
         taken[i], bag[me["id"]] = time.time(), bag.get(me["id"], 0) + 1
+    elif what.startswith("buy"):
+        i = int(what[3])
+        if not near(SHOP, 3.8) or bag.get(me["id"], 0) < PRICES[i]:
+            return
+        bag[me["id"]] -= PRICES[i]
+        blooms.setdefault(code, {})[me["id"]] = i
+        wilting.get(code, {}).pop(me["id"], None)
     elif not near(MAN, 3.5):
         return
     elif what == "place" and man["balls"] < 3 and bag.get(me["id"], 0):
@@ -158,7 +205,7 @@ async def snowball(players, me, r, code):
     await cast(players, {"type": "snow", "by": me["id"], "r": r, "dist": far, "hit": hit})
     await cast(players, winter(code))
 
-async def act(players, me, what, ride):
+async def act(players, me, what, ride, flower=None):
     now = time.time()
     if what == "hold":
         if me["hand"] is not None:
@@ -220,7 +267,7 @@ async def act(players, me, what, ride):
         me["pair"], o["pair"] = o["id"], me["id"]
         me["until"] = o["until"] = now + 0.3 + DURATION[what] / 1000
         await cast(players, {"type": "pair", "act": what, "a": me["id"], "b": o["id"], "x": x, "z": z,
-                             "angle": math.atan2(o["x"] - me["x"], o["z"] - me["z"]), "dur": DURATION[what]})
+                             "angle": math.atan2(o["x"] - me["x"], o["z"] - me["z"]), "dur": DURATION[what], "flower": flower})
 
 @app.websocket("/ws")
 async def socket(ws: WebSocket):
@@ -271,12 +318,23 @@ async def socket(ws: WebSocket):
                 await cast(players, {"type": "state", "player": public(me)}, slot)
                 if (o := players.get(me["hand"])):
                     follow(me, o)
-            elif kind == "act" and m.get("act") in ("pick", "place", "melt", "hat", "scarf", "nose", "arms"):
+            elif kind == "act" and m.get("act") in ("buy0", "buy1", "buy2", "pick", "place", "melt", "hat", "scarf", "nose", "arms"):
                 await play(players, me, m["act"], code)
             elif kind == "snow":
                 await snowball(players, me, float(m["r"]), code)
             elif kind == "act":
-                await act(players, me, m.get("act"), rides[code])
+                if m.get("act") != "propose":
+                    await act(players, me, m.get("act"), rides[code])
+                elif me["id"] in blooms.get(code, {}) and free(me) and code not in asks:
+                    near = [p for p in players.values() if p is not me and free(p) and math.hypot(p["x"] - me["x"], p["z"] - me["z"]) <= 2.5]
+                    if near:
+                        o = min(near, key=lambda p: math.hypot(p["x"] - me["x"], p["z"] - me["z"]))
+                        entry = asks[code] = (me, o)
+                        await o["ws"].send_json({"type": "ask", "from": me["id"], "flower": blooms[code][me["id"]]})
+                        await ws.send_json({"type": "asked"})
+                        later(auto(players, code, entry))
+            elif kind == "answer" and code in asks and asks[code][1] is me:
+                await answer(players, code, bool(m.get("yes")), rides[code])
             elif kind == "note":
                 text = str(m.get("text", "")).strip()[:500]
                 if text and len(rooms[code]["notes"]) < 100:
@@ -295,6 +353,10 @@ async def socket(ws: WebSocket):
             await unpair(players, me)
             await release(players, me)
             bags.get(code, {}).pop(me["id"], None)
+            blooms.get(code, {}).pop(me["id"], None)
+            wilting.get(code, {}).pop(me["id"], None)
+            if code in asks and any(p is me for p in asks[code]):
+                del asks[code]
             for p in players.values():
                 if p["holds"] == me["id"]:
                     p["holds"] = None
