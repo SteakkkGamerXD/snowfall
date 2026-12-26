@@ -14,7 +14,7 @@ function frame(dir, palm) {
 }
 function build(me, scene, camera) {
   if (root) camera.remove(root);
-  held = flower = null; flowerType = undefined; root = new THREE.Group(); camera.add(root); scene.add(camera); kind = me.kind;
+  held = flower = null; flowerType = undefined; root = new THREE.Group(); camera.add(root); scene.add(camera); kind = me.modelKey;
   fpBall = snowball(); root.add(fpBall);
   arms = [['Left', -1], ['Right', 1]].map(([side, s]) => {
     const { model, wrist, along } = viewArm(kind, side), g = new THREE.Group(), turn = new THREE.Group();
@@ -26,7 +26,7 @@ function build(me, scene, camera) {
   });
 }
 export function updateHands(me, show, scene, camera, t, dt, yaw, has, u, type, end) {
-  if (show && kind !== me.kind) build(me, scene, camera);
+  if (show && kind !== me.modelKey) build(me, scene, camera);
   if (root) root.visible = show;
   if (!show) { lastYaw = yaw; return; }
   if (type !== flowerType) {

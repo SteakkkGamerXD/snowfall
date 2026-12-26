@@ -18,3 +18,5 @@ Rooms and notes are saved in backend/rooms.json; back that file up. The owner ke
 To test alone, use two browser windows side by side.
 
 Controls: WASD move, Shift sprint, Space jump, E dance, drag to turn the camera.
+T or the Chat button opens chat (Enter sends, Esc closes). Hold hands is now the - key.
+Chat is relayed live and never saved; the history stays until the page is reloaded.

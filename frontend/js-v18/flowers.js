@@ -55,7 +55,7 @@ export function updateFlowers(everyone, owned, wilt, now) {
     if (!q.model) continue;
     if (q.flowerType !== type) {
       release(q);
-      if (type !== undefined) { q.flower = new THREE.Group(); q.flower.add(bloom(type)); q.fist = holdFlower(q.model, q.kind, q.flower, UP); q.flowerType = type; }
+      if (type !== undefined) { q.flower = new THREE.Group(); q.flower.add(bloom(type)); q.fist = holdFlower(q.model, q.modelKey, q.flower, UP); q.flowerType = type; }
     }
     if (!q.flower) continue;
     q.fist.close();

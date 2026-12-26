@@ -13,6 +13,16 @@ h1{font-weight:200;font-size:40px;letter-spacing:.18em;margin:0}
 #menu input{background:#0004;border:1px solid #bcd8ff30;border-radius:12px;padding:10px 14px}
 #play{background:#bfdcff;color:#0b1a38;font-weight:500}#play:hover{background:#fff}#play:disabled{opacity:.5}
 small{opacity:.65}
+.seg{border:0;margin:0;padding:0;min-width:0}
+.seg legend{padding:0;margin-bottom:5px;font-size:13px;opacity:.65}
+.seg>div{display:flex;gap:4px;padding:4px;border-radius:999px;background:#0006;border:1px solid #ffffff1f}
+.seg label{flex:1;position:relative;cursor:pointer;--c:111,177,255}
+.seg label.female{--c:255,107,125}
+#menu .seg input{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;opacity:0;cursor:pointer}
+.seg span{display:block;text-align:center;padding:7px 4px;border-radius:999px;border:1px solid transparent;transition:background .25s,border-color .25s,box-shadow .25s}
+.seg label:hover span{background:#ffffff14}
+.seg input:checked+span{background:rgba(var(--c),.24);border-color:rgb(var(--c));box-shadow:0 0 14px rgba(var(--c),.45)}
+.seg input:focus-visible+span{outline:2px solid #fff;outline-offset:1px}
 #hud{position:fixed;left:12px;top:12px;padding:10px 16px}
 #fps{position:fixed;left:14px;bottom:8px}
 #gear{position:fixed;right:12px;top:12px}
@@ -50,7 +60,14 @@ button:hover{background:#242833}button:active{transform:scale(.94)}@keyframes fa
 <div id="loading"><h1>SNOWFALL</h1><progress id="bar" max="100" value="10"></progress><small id="step">Loading the forest…</small></div>
 <div id="menu" class="glass"><h1>SNOWFALL</h1><small>A quiet winter night for two</small>
 <input id="name" maxlength="16" placeholder="Your name">
-<select id="char"><option value="male">Male character</option><option value="female">Female character</option></select>
+<fieldset class="seg"><legend>Character</legend><div>
+<label class="male"><input type="radio" name="char" value="male" checked><span>♂ Male</span></label>
+<label class="female"><input type="radio" name="char" value="female"><span>♀ Female</span></label></div></fieldset>
+<fieldset class="seg" id="figures" hidden><legend>Female model</legend><div>
+<label class="female"><input type="radio" name="figure" value="0" checked><span>Slim</span></label>
+<label class="female"><input type="radio" name="figure" value="1"><span>Medium</span></label>
+<label class="female"><input type="radio" name="figure" value="2"><span>Curvy</span></label></div></fieldset>
+<small id="loadnote" role="status" hidden>Loading model…</small>
 <button id="create">Create private room</button><input id="code" inputmode="numeric" maxlength="4" placeholder="4-digit invite code"><button id="play">Join room</button><button class="open">Settings</button><small id="net">Checking server…</small><small>Version 2.0</small></div>
 <div id="hud" class="glass" hidden></div><small id="fps" hidden></small>
 <button id="gear" class="open glass" aria-label="Settings" hidden>⚙</button>

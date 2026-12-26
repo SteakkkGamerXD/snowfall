@@ -3,7 +3,9 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 
 const IDLE_F = 1.4;
-const models = {}, FILES = { male: 'Walking.fbx', female: 'FemaleWalk.fbx' }, HEIGHT = { male: 1.75, female: 1.66 };
+// female, female1 and female2 are figure variants sharing one rig. The variants are only downloaded when somebody picks one.
+export const FEMALE_KEYS = ['female', 'female2', 'female1']; // slim, medium, curvy
+const models = {}, loads = {}, FILES = { male: 'Walking.fbx', female: 'FemaleWalk.fbx', female1: 'FemaleWalk1.fbx', female2: 'FemaleWalk2.fbx' }, HEIGHT = { male: 1.75, female: 1.66 };
 const waiting = [], sin = Math.sin, PI = Math.PI;
 
 // Give an untextured model a winter outfit, coloured by which bone moves each vertex
@@ -133,7 +135,8 @@ function detailed(face) {
   return m;
 }
 
-export function prepare(kind, model) {
+export function prepare(key, model) {
+  const kind = key === 'male' ? 'male' : 'female';
   // Drop lights and cameras saved in the file, and a black duplicate of the body
   const extra = [], meshes = [];
   model.traverse(o => { if (o.isLight || o.isCamera) extra.push(o); else if (o.isSkinnedMesh) meshes.push(o); });
@@ -180,11 +183,11 @@ if (o.isSkinnedMesh && !Array.isArray(o.material) && !o.material.map) lips = (ki
     o.geometry.setAttribute('own', new THREE.BufferAttribute(own, 2));
   });
   lips = headBone.worldToLocal(lips || head.clone().add(new THREE.Vector3(0, 0, 11)));
-  models[kind] = { lips, eyes, gripBack, hipY, hands, grip, source: model, scale, speed: { idle: 1, walk: w, run: w * 1.75, jump: .35, dance: 1, carried: 1, kiss: 1, hug: 1, slow: 1, piggy: 1, tight: 1 },
+  models[key] = { lips, eyes, gripBack, hipY, hands, grip, source: model, scale, speed: { idle: 1, walk: w, run: w * 1.75, jump: .35, dance: 1, carried: 1, kiss: 1, hug: 1, slow: 1, piggy: 1, tight: 1 },
     clips: { walk, run: walk.clone(), jump: walk.clone(), idle: build(model, walk, 'idle', 8, idle(kind === 'female' ? IDLE_F : 1.55)), carried: build(model, walk, 'carried', 1, carried), ...Object.fromEntries(Object.entries({ sit: [sit, 4], lie: [lie, 4], cuddle: [cuddle, 4], yoga: [(t) => yoga(t, kind === 'female'), 4], wave: [wave, 2], cheer: [cheer, 2], piggy: [piggy, 4], slow: [slow(kind === 'female'), 8], bow: [bow, 3], roll: [roll, 2], jig: [jig, 2] }).map(([n, [f, l]]) => [n, build(model, walk, n, l, f)])),
       passion0: build(model, walk, 'passion0', 8, passion(false)), passion1: build(model, walk, 'passion1', 8, passion(true)),
       dance: build(model, walk, 'dance', 4, kind === 'female' ? dance(1.2, .45) : dance(.7, .6)), kiss: build(model, walk, 'kiss', 6, kiss(kind === 'female')), hug: build(model, walk, 'hug', 6, hug(kind === 'female')), tight: build(model, walk, 'tight', 8, tight(kind === 'female')) } };
-  for (let i = waiting.length; i--;) if (waiting[i][1] === kind) attach(...waiting.splice(i, 1)[0]);
+  for (let i = waiting.length; i--;) if (waiting[i][1] === key) attach(...waiting.splice(i, 1)[0]);
 }
 
 // Poses are angles [x, y, z] in the character's own space, relative to the T-pose
@@ -348,10 +351,10 @@ function build(source, walk, name, length, pose) {
   return new THREE.AnimationClip(name, length, tracks);
 }
 
-function attach(rig, kind) {
-  const { source, clips, scale, speed, grip, gripBack, eyes, hands, hipY } = models[kind];
-  rig.hipY = hipY; rig.lips = models[kind].lips;
-  rig.kind = kind;
+function attach(rig, key) {
+  const { source, clips, scale, speed, grip, gripBack, eyes, hands, hipY, lips } = models[key];
+  rig.hipY = hipY; rig.lips = lips;
+  rig.modelKey = key; rig.kind = key === 'male' ? 'male' : 'female';
   const model = clone(source); model.scale.multiplyScalar(scale);
   rig.hips.visible = false;
   rig.rest = Object.fromEntries(['Left', 'Right'].map(s => [s, model.getObjectByName('mixamorig' + s + 'ForeArm').quaternion.clone()]));
@@ -368,10 +371,14 @@ function attach(rig, kind) {
     a.setEffectiveWeight(name === 'idle' ? 1 : 0).play(); rig.actions[name] = a;
   }
 }
-export const useModel = (rig, kind) => models[kind] ? attach(rig, kind) : waiting.push([rig, kind]);
-// If a file fails to load, the built-in character stays
-export const modelReady = () => Promise.all(Object.entries(FILES).map(([kind, file]) =>
-  new FBXLoader().loadAsync('assets/models/' + file).then(m => prepare(kind, m)).catch(err => console.warn('Model not loaded', err))));
+export function useModel(rig, key) {
+  if (models[key]) return attach(rig, key);
+  waiting.push([rig, key]); loadModel(key);
+}
+// If a file fails to load, the built-in character stays (and the next pick tries again)
+export const loadModel = key => loads[key] ||= new FBXLoader().loadAsync('assets/models/' + FILES[key]).then(m => prepare(key, m))
+  .catch(err => { delete loads[key]; console.warn('Model not loaded', err); });
+export const modelReady = () => Promise.all([loadModel('male'), loadModel('female')]);
 
 function aim(rig) {
   const side = rig.hand ? 'Right' : 'Left', [arm, fore, hand] = ['Arm', 'ForeArm', 'Hand'].map(n => rig.model.getObjectByName('mixamorig' + side + n));
@@ -434,7 +441,7 @@ const snowMat = new THREE.MeshStandardMaterial({ color: 0xf4f8ff, emissive: 0x8f
 export const snowball = () => new THREE.Mesh(new THREE.SphereGeometry(.045, 14, 10), snowMat);
 // a ball resting in the right palm; the offset is worked out on the T-pose
 export function heldBall(rig) {
-  const bind = models[rig.kind].source.getObjectByName('mixamorigRightHand').getWorldQuaternion(new THREE.Quaternion());
+  const bind = models[rig.modelKey].source.getObjectByName('mixamorigRightHand').getWorldQuaternion(new THREE.Quaternion());
   const hand = rig.model.getObjectByName('mixamorigRightHand'), ball = snowball();
   hand.updateWorldMatrix(true, false);
   const size = hand.getWorldScale(new THREE.Vector3()).x;

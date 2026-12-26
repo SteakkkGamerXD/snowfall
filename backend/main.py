@@ -65,7 +65,7 @@ async def cast(players, msg, skip=None):
 
 def public(p):
     return {k: p[k] for k in (
-        "id", "name", "char", "x", "y", "z", "r",
+        "id", "name", "char", "model", "x", "y", "z", "r",
         "a", "holds", "seat", "back", "yoga"
     )}
 
@@ -283,6 +283,7 @@ async def socket(ws: WebSocket):
             return await ws.close()
         me = players[slot] = {"ws": ws, "id": slot, "name": str(join.get("name") or "Wanderer")[:16],
                               "char": "female" if join.get("char") == "female" else "male",
+                              "model": int(join["model"]) if join.get("char") == "female" and join.get("model") in (1, 2) else 0,
                               "x": (slot % 4) * 1.2 - 1.8, "y": 0, "z": SPAWN_Z + slot // 4, "r": math.pi,
                               "a": "idle", "holds": None, "held": None, "back": False, "seat": None, "hand": None, "lead": False, "pair": None, "until": 0,
 "flying": 0, "yoga": False}
@@ -293,12 +294,24 @@ async def socket(ws: WebSocket):
         await ws.send_json(letters(code))
         await ws.send_json(winter(code))
         await cast(players, {"type": "join", "player": public(me)}, slot)
+        said = []  # recent chat times, to stop flooding
         while True:
             m = json.loads(await ws.receive_text())
             kind = m.get("type")
             if me["pair"] is not None and time.time() > me["until"]:
                 await unpair(players, me)
-            if kind == "look":
+            if kind == "chat":  # relayed only, never saved
+                text = " ".join(str(m.get("text", "")).split())[:160]
+                now = time.time()
+                said = [t for t in said if now - t < 6]
+                if not text:
+                    continue
+                if len(said) >= 5:
+                    await ws.send_json({"type": "chat_wait"})
+                    continue
+                said.append(now)
+                await cast(players, {"type": "chat", "id": slot, "name": me["name"], "char": me["char"], "text": text})
+            elif kind == "look":
                 y, p = float(m["y"]), float(m["p"])
                 if math.isfinite(y) and math.isfinite(p):
                     await cast(players, {"type": "look", "id": me["id"], "y": max(-2, min(2, y)), "p": max(-1, min(1, p))}, slot)

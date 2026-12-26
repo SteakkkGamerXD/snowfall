@@ -8,7 +8,7 @@ function cell(g, n) {
   g.userData.cell = true; return g;
 }
 const knit = g => cell(g, 1), fabric = g => cell(g, 2);
-import { useModel, animateModel } from './mixamo.js';
+import { useModel, animateModel, FEMALE_KEYS } from './mixamo.js';
 // One shared material; the slight self-glow keeps players readable at night
 const skinMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .75, map: clothing() });
 skinMat.onBeforeCompile = sh => sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>',
@@ -34,7 +34,7 @@ function mesh(parent, parts) { // merged per joint to keep draw calls low
   const m = new THREE.Mesh(mergeGeometries(parts), skinMat); m.castShadow = true; parent.add(m);
 }
 
-export function makePlayer(char) {
+export function makePlayer(char, variant = 0) {
   const f = char === 'female';
   const coat = f ? 0xc8435f : 0x2f6fb5, trim = 0xf4efe6, accent = f ? 0xf2d7a0 : 0xe0803c;
   const skin = 0xf0bd9c, hair = f ? 0x6b3a26 : 0x3b2a22, pants = 0x2a3350, boot = 0x5a3b2c;
@@ -82,7 +82,7 @@ export function makePlayer(char) {
       shape(ball(.095), boot, 0, -.39, .055, 1, .75, 1.45), shape(ring(.09, .032), trim, 0, -.25)]);
     rig.arms.push({ top: arm, low: fore, s }); rig.legs.push({ top: leg, low: shin, s });
   }
-  useModel(rig, f ? 'female' : 'male');
+  useModel(rig, f ? FEMALE_KEYS[variant] || 'female' : 'male');
   return rig;
 }
 

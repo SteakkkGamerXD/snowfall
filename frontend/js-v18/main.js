@@ -9,7 +9,7 @@ import * as winter from './winter.js';
 import { BEDS, SOFAS, houses, inside, updateHouses } from './house.js';
 import * as hudKit from './hud.js';
 import { setupMobile, updateMobile } from './mobile.js';
-import { modelReady, ease, reachHand, heldBall, throwU, THROW_MS, RELEASE } from './mixamo.js';
+import { modelReady, loadModel, FEMALE_KEYS, ease, reachHand, heldBall, throwU, THROW_MS, RELEASE } from './mixamo.js';
 import { updateHands, fpBall } from './fpview.js';
 import { FLOWERS, SHOP, updateFlowers } from './flowers.js';
 import { love, ask, closeAsk, heartbreak } from './love.js';
@@ -18,6 +18,7 @@ import { updateRabbits } from './rabbits.js';
 import { updateFx, splat, burn } from './fx.js';
 import { S, buildSettings, startAudio, sound, volumes, music } from './ui.js';
 import { makePlayer, animate } from './player.js';
+import { setupChat, showChat, openChat, addMessage, addNotice, dropBubbles, updateBubbles } from './chat.js';
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)').matches;
 document.body.prepend(renderer.domElement);
@@ -28,21 +29,27 @@ document.querySelectorAll('.open').forEach(b => b.onclick = () => $('settings').
 fetch(location.href, { method: 'HEAD' }).then(r => $('net').textContent = r.ok ? 'Server online' : 'Server unavailable').catch(() => $('net').textContent = 'Server unavailable');
 
 let preview;
+const picked = name => document.querySelector(`input[name=${name}]:checked`).value;
 function showPreview() {
   if (preview) scene.remove(preview.root);
-  preview = makePlayer($('char').value); preview.root.position.z = 7; scene.add(preview.root);
+  const char = picked('char'), variant = +picked('figure');
+  $('figures').hidden = char !== 'female';
+  preview = makePlayer(char, variant); preview.root.position.z = 7; scene.add(preview.root);
+  const shown = preview;
+  $('loadnote').hidden = !!preview.model;
+  loadModel(char === 'female' ? FEMALE_KEYS[variant] : 'male').then(() => { if (preview === shown) $('loadnote').hidden = true; });
 }
-$('char').onchange = showPreview; showPreview();
+document.querySelectorAll('input[name=char],input[name=figure]').forEach(r => r.onchange = showPreview); showPreview();
 let ws, me, yaw = 0, pitch = .12, lookedAt = 0, vy = 0, sent = 0, stepAt = 0, detailAt = 0, bubbleAt = 0, status = '';
 const others = new Map(), keys = {}, stick = { x: 0, y: 0 };
 const actor = d => {
-  const p = makePlayer(d.char);
+  const p = makePlayer(d.char, d.model);
   Object.assign(p, { name: d.name, kind: d.char, slot: d.id, state: d.a, target: new THREE.Vector3(d.x, d.y, d.z), r: d.r, holds: d.holds, back: d.back, seat: d.seat, emote: null, cuddle: false, yoga: !!d.yoga, buddy: null, lead: false, hand: -1, heldBy: null, pair: null, fly: null });
   p.root.position.copy(p.target); scene.add(p.root); return p;
 };
 const get = id => me?.slot === id ? me : others.get(id);
 const everyone = () => me ? [me, ...others.values()] : [];
-const remove = id => { const q = others.get(id); if (q) scene.remove(q.root); others.delete(id); };
+const remove = id => { dropBubbles(id); const q = others.get(id); if (q) scene.remove(q.root); others.delete(id); };
 const hud = () => $('hud').textContent = `${me.name}  ${status || (others.size ? '🟢 ' + others.size + ' here with you' : '⚪ Waiting for friends')}`;
 function place(q, x, z) { q.root.position.set(x, 0, z); q.target.set(x, 0, z); q.state = 'idle'; if (q === me) vy = 0; }
 
@@ -61,7 +68,7 @@ $('play').onclick = () => {
   if (!/^\d{4}$/.test(code)) return $('net').textContent = 'Enter a 4-digit code';
   $('play').disabled = $('create').disabled = true; startAudio(); $('net').textContent = 'Connecting…';
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => ws.send(JSON.stringify({ code, key: owned()[code], name: $('name').value, char: $('char').value }));
+  ws.onopen = () => ws.send(JSON.stringify({ code, key: owned()[code], name: $('name').value, char: picked('char'), model: +picked('figure') }));
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.type === 'error') { $('net').textContent = m.text; $('play').disabled = $('create').disabled = false; ws.onclose = null; return; }
@@ -70,9 +77,11 @@ $('play').onclick = () => {
       if (preview) scene.remove(preview.root); preview = null; status = ''; Object.assign(ride, m.ride); sleigh.position.set(ride.x, 0, ride.z); sleigh.rotation.y = ride.r; [...others.keys()].forEach(remove); if (me) scene.remove(me.root); me = actor(m.you); me.root.rotation.y = m.you.r;
       m.others.forEach(d => others.set(d.id, actor(d)));
       everyone().forEach(p => { if (p.holds !== null && get(p.holds)) get(p.holds).heldBy = p.slot; });
-      $('menu').hidden = $('settings').hidden = true; $('hud').hidden = $('gear').hidden = false; $('touch').hidden = !touch;
+      $('menu').hidden = $('settings').hidden = true; $('hud').hidden = $('gear').hidden = false; $('touch').hidden = !touch; showChat();
     } else if (m.type === 'join') { remove(m.player.id); others.set(m.player.id, actor(m.player)); }
     else if (m.type === 'winter') winter.apply(m, me.slot);
+    else if (m.type === 'chat') addMessage(m, m.id === me.slot);
+    else if (m.type === 'chat_wait') addNotice('You are sending too fast. Wait a few seconds.');
     else if (m.type === 'hands') {
       const a = get(m.a), b = get(m.b);
       for (const [q, o, lead] of [[a, b, true], [b, a, false]]) if (q) { q.buddy = m.on && o ? o.slot : null; q.lead = lead; q.emote = null; if (!m.on) { q.target.copy(q.root.position); q.state = 'idle'; } }
@@ -127,6 +136,7 @@ $('play').onclick = () => {
     if (me) hud();
   };
   ws.onclose = () => {
+    if (me) addNotice('Disconnected from the room.');
     $('net').textContent = 'Disconnected';
     $('play').disabled = $('create').disabled = false; [...others.keys()].forEach(remove);
     if (me) { status = 'Disconnected. Reload to rejoin'; hud(); }
@@ -137,7 +147,7 @@ const idleNow = p => p.buddy === null && !p.seat && !p.pair && p.holds === null 
 const near = () => me && idleNow(me) && [...others.values()].some(q => idleNow(q) && me.root.position.distanceTo(q.root.position) <= 2.5);
 const send = act => ws?.readyState === 1 && ws.send(JSON.stringify({ type: 'act', act }));
 const ACTS = { dance: ['E', '💃 Dance'], kiss: ['R', '💋 Kiss'], passion: ['P', '❤️ Deep kiss'], hug: ['H', '🤗 Hug'], tight: ['K', '💗 Tight hug'], slow: ['L', '💞 Slow dance'], piggy: ['U', '🎒 Piggyback'], carry: ['Q', '🫂 Carry / put down'], throw: ['F', '🤾 Throw'], stop: ['E', '✋ Stop'],
-  sleigh: ['G', '🛷 Sleigh'], bed: ['B', '🛏 Bed'], propose: ['\\', '💍 Propose'], ...Object.fromEntries(FLOWERS.map(([icon, name, cost], i) => ['buy' + i, [String(7 + i), `${icon} ${name} ❄${cost}`]])), cuddle: ['C', '🥰 Cuddle'], yoga: ['0', '🧘 Yoga'], roll: ['V', '🔄 Roll'], wave: ['I', '👋 Wave'], cheer: ['J', '🎉 Cheer'], bow: ['N', '🙇 Bow'], jig: ['Y', '👯 Group dance'], gcheer: [',', '🙌 Group cheer'], hold: ['T', '🤝 Hold hands'], bench: ['X', '🪑 Bench'],
+  sleigh: ['G', '🛷 Sleigh'], bed: ['B', '🛏 Bed'], propose: ['\\', '💍 Propose'], ...Object.fromEntries(FLOWERS.map(([icon, name, cost], i) => ['buy' + i, [String(7 + i), `${icon} ${name} ❄${cost}`]])), cuddle: ['C', '🥰 Cuddle'], yoga: ['0', '🧘 Yoga'], roll: ['V', '🔄 Roll'], wave: ['I', '👋 Wave'], cheer: ['J', '🎉 Cheer'], bow: ['N', '🙇 Bow'], jig: ['Y', '👯 Group dance'], gcheer: [',', '🙌 Group cheer'], hold: ['-', '🤝 Hold hands'], bench: ['X', '🪑 Bench'],
   pick: ['Z', '❄ Pick up'], place: ['.', '⛄ Place ball'], hat: ['[', '🎩'], scarf: [']', '🧣'], nose: [';', '🥕 Face'], arms: ["'", '🌿 Arms'], melt: ['M', 'Rebuild'] };
 const emoteRow = document.createElement('div'); emoteRow.id = 'emotes'; (touch ? $('acts') : document.body).append(emoteRow);
 for (const [act, [key, label]] of Object.entries(ACTS)) {
@@ -184,7 +194,7 @@ function flySnow(now) {
   }
 }
 const throwSnow = () => { if (me && (winter.state.inv[me.slot] || 0) > 0 && me.holds === null && ws?.readyState === 1) ws.send(JSON.stringify({ type: 'snow', r: yaw + Math.PI })); };
-const CODES = { '0': 'Digit0', ',': 'Comma', '.': 'Period', '[': 'BracketLeft', ']': 'BracketRight', ';': 'Semicolon', "'": 'Quote' };
+const CODES = { '-': 'Minus', '0': 'Digit0', ',': 'Comma', '.': 'Period', '[': 'BracketLeft', ']': 'BracketRight', ';': 'Semicolon', "'": 'Quote' };
 // inventory, first person and crosshair lock
 let fp = false, fpSeat = null, slot = 0, viewBefore = null;
 const ui = (tag, css, html = '') => { const el = document.createElement(tag); el.style.cssText = css; el.innerHTML = html; el.hidden = true; document.body.append(el); return el; };
@@ -215,6 +225,7 @@ document.addEventListener('pointerlockchange', () => cross.hidden = !locked());
 addEventListener('wheel', e => { if (me && e.target === renderer.domElement && e.deltaY && performance.now() - wheelAt > 80) wheelAt = performance.now(), pickSlot(slot + Math.sign(e.deltaY)); }, { passive: true });
 addEventListener('keydown', e => {
   if (/INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  if (me && e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (!e.repeat) openChat(); return; }
   if (me && !e.repeat && e.code === 'KeyF' && me.holds === null) throwSnow();
   if (me && /^Digit[1-9]$/.test(e.code)) pickSlot(+e.code[5] - 1);
   if (me && !e.repeat && e.code === 'KeyO') toggleView();
@@ -225,6 +236,16 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys[e.code] = false);
 addEventListener('blur', () => Object.keys(keys).forEach(k => keys[k] = false));
+// Chat frees the mouse and stops any held movement, then gives the aim lock back
+let relock = false;
+setupChat({
+  send: text => ws?.readyState === 1 && (ws.send(JSON.stringify({ type: 'chat', text })), true),
+  onOpen: () => {
+    Object.keys(keys).forEach(k => k !== 'TouchRun' && (keys[k] = false));
+    relock = locked(); if (relock) document.exitPointerLock();
+  },
+  onClose: () => { if (relock) renderer.domElement.requestPointerLock()?.catch?.(() => {}); relock = false; }
+});
 $('jump').onpointerdown = jump;
 $('run').onpointerdown = () => keys.TouchRun = !keys.TouchRun; // tap on, tap off
 
@@ -566,6 +587,7 @@ const frame = now => {
   updateTips(now, !!me && !me.pair);
   updateRabbits(dt, me?.root.position);
   updatePerf(now, camera, everyone(), me);
+  updateBubbles(now, camera, everyone());
   draw();
 };
 setupPerf(renderer, scene);

@@ -18,7 +18,7 @@ const style = document.createElement('style');
 style.textContent = '#view{border:2px solid #ffd36b!important}#view:not(.used){animation:gold 1.6s ease-in-out infinite!important}@keyframes gold{0%,100%{box-shadow:0 0 4px #ffd36b}50%{box-shadow:0 0 18px 3px #ffd36b}}';
 document.head.append(style);
 if (done.has('view')) document.getElementById('view')?.classList.add('used');
-const HUD = '#corner>*,#hud,#goal,#map,button,#stick,#hotbar,#acts>*,#emotes,#drawer,#room,#note';
+const HUD = '#corner>*,#hud,#goal,#map,button,#stick,#hotbar,#acts>*,#emotes,#drawer,#room,#note,#chatbox.show';
 function place() { // first free spot, top down, centre first
   el.style.left = el.style.top = '0px';
   const w = el.offsetWidth, h = el.offsetHeight, taken = [...document.querySelectorAll(HUD)].map(n => n.getBoundingClientRect()).filter(r => r.width && r.height);
