@@ -220,7 +220,7 @@ const cuddle = t => ({ ...arms(1.25, .8), Head: [.18, 0, 0], LeftUpLeg: [-.3, 0,
 // Solo bed stretch: supine knees-to-chest. Thighs draw close to the torso,
 // knees angle gently outward, and bent arms rest against the fronts of the thighs.
 const yoga = (t, female = false) => {
-  const breathe = sin(t * PI * 2) * 0.9;
+  const breathe = sin(t * PI * 2) * 0.1;
 
   if (female) {
     return {
