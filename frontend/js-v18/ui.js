@@ -1,17 +1,17 @@
 const $ = id => document.getElementById(id);
-const low = matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 4) <= 4 || navigator.deviceMemory <= 4;
 export const presets = [
-  { preset: 0, aa: 'fxaa', scale: .8, shadows: 0, fx: false, fog: 2 },
+  { preset: 0, aa: 'off', scale: 1.25, shadows: 0, fx: false, fog: 2 },
   { preset: 1, aa: 'msaa', scale: 1, shadows: 1024, fx: false, fog: 2 },
   { preset: 2, aa: 'msaa', scale: 1, shadows: 2048, fx: true, fog: 2 },
   { preset: 3, aa: 'off', scale: .55, shadows: 0, fx: false, fog: 2 },
   { preset: 4, aa: 'msaa', scale: 1, shadows: 4096, fx: true, fog: 2 }];
-export const S = { ...presets[navigator.hardwareConcurrency <= 2 ? 3 : low ? 0 : 1], auto: true, view: .7, screen: true, mouse: 1, cam: 1, fov: 60, invert: false, master: 1, sfx: .7, tracks: 1, fps: false };
+export const S = { ...presets[0], auto: false, view: .7, screen: true, mouse: 1, cam: 1, fov: 60, invert: false, master: 1, sfx: .7, tracks: 1, fps: false };
 try { // saved settings win, except older fog and view values, which move to the new defaults once
-  const { fog, view, v, ...saved } = JSON.parse(localStorage.getItem('snowfall')) || {};
-  Object.assign(S, saved, v === 2 ? { fog, view } : {});
+  const saved = JSON.parse(localStorage.getItem('snowfall')) || {};
+  if (saved.v !== 3) for (const k of ['preset', 'aa', 'scale', 'shadows', 'fx', 'fog', 'view', 'auto']) delete saved[k]; // move to the new graphics defaults once
+  Object.assign(S, saved);
 } catch {}
-S.v = 2;
+S.v = 3;
 
 const rows = ['Graphics',
   ['preset', 'Quality', ['Low', 'Medium', 'High', 'Potato', 'Ultra']],

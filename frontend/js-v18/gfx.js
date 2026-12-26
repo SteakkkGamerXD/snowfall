@@ -41,7 +41,7 @@ function simplify(full) {
 // Past this distance the fog is opaque, so nothing needs drawing
 export const viewRange = () => S.fog ? 2.15 * S.view / [0, .022, .064][S.fog] : 260;
 export function applyGraphics() {
-  const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, [1, 1, 1.5, 1, 2][S.preset]) * S.scale * [1, .85, .72, .6][auto.level];
+  const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, [2, 1, 1.5, 1, 2][S.preset]) * S.scale * [1, .85, .72, .6][auto.level];
   renderer.setPixelRatio(pr); renderer.setSize(w, h);
   camera.aspect = w / h; camera.updateProjectionMatrix();
   setFlakes(Math.round([1500, 4500, 8000, 300, 10000][S.preset] * (touch ? .6 : 1) * [1, .85, .65, .5][auto.level]));

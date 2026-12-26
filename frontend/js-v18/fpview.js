@@ -1,8 +1,10 @@
 // First person hands: a separate view model fixed to the camera, like most first person games
 import * as THREE from 'three';
-import { viewArm } from './mixamo.js';
+import { viewArm, snowball, curve, RELEASE } from './mixamo.js';
 
-let root, arms, kind, w = 0, run = 0, lag = 0, lastYaw = 0, phase = 0;
+let root, arms, kind, roll = 0;
+export let fpBall;
+let w = 0, run = 0, lag = 0, lastYaw = 0, phase = 0;
 // rotation that takes a direction and palm normal to new ones
 function frame(dir, palm) {
   const x = dir.clone().normalize(), y = palm.clone().addScaledVector(x, -palm.dot(x)).normalize();
@@ -11,6 +13,7 @@ function frame(dir, palm) {
 function build(me, scene, camera) {
   if (root) camera.remove(root);
   root = new THREE.Group(); camera.add(root); scene.add(camera); kind = me.kind;
+  fpBall = snowball(); root.add(fpBall);
   arms = [['Left', -1], ['Right', 1]].map(([side, s]) => {
     const { model, wrist, along } = viewArm(kind, side), g = new THREE.Group(), turn = new THREE.Group();
     model.position.sub(wrist); turn.add(model); g.add(turn); root.add(g); // g sits at the wrist
@@ -19,10 +22,12 @@ function build(me, scene, camera) {
     return { g, s };
   });
 }
-export function updateHands(me, show, scene, camera, t, dt, yaw) {
+export function updateHands(me, show, scene, camera, t, dt, yaw, has, u) {
   if (show && kind !== me.kind) build(me, scene, camera);
   if (root) root.visible = show;
   if (!show) { lastYaw = yaw; return; }
+  roll += ((has || u !== null ? 1 : 0) - roll) * (1 - Math.exp(-12 * dt));
+  fpBall.visible = has;
   const moving = me.state === 'walk' || me.state === 'run', k = 1 - Math.exp(-8 * dt);
   w += ((moving ? 1 : 0) - w) * k;
   run += ((me.state === 'run' ? 1 : 0) - run) * k;
@@ -38,6 +43,15 @@ export function updateHands(me, show, scene, camera, t, dt, yaw) {
   for (const { g, s } of arms) {
     const pump = s * sin * w, far = pump * (.018 + .055 * run);
     g.position.set(s * (x - run * .02), -.235 + run * .025 + pump * (.008 + .035 * run), -.41 - far);
-    g.rotation.x = pump * (.03 + .12 * run);
+    g.rotation.set(pump * (.03 + .12 * run), 0, 0);
+    if (s < 0) continue;
+    if (u !== null) { // wind up, snap forward, recover
+      g.position.y += curve(u, [[0, 0], [.35, .12], [RELEASE, .09], [1, 0]]);
+      g.position.z += curve(u, [[0, 0], [.35, .1], [RELEASE, -.17], [1, 0]]);
+      g.rotation.x += curve(u, [[0, 0], [.35, .9], [RELEASE, -.3], [.75, -.6], [1, 0]]);
+    }
+    const dir = new THREE.Vector3(-.11, .17, -.27).normalize().applyQuaternion(g.quaternion);
+    g.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(dir, 1.7 * roll)); // palm up to hold the ball
+    fpBall.position.copy(g.position).addScaledVector(dir, .08); fpBall.position.x -= .015; fpBall.position.y += .048;
   }
 }

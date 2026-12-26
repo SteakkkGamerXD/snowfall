@@ -411,6 +411,32 @@ export function viewArm(kind, side) {
   bone((side === 'Left' ? 'Right' : 'Left') + 'Arm').scale.setScalar(.001); // only one arm per copy
   return { model, wrist, along };
 }
+const snowMat = new THREE.MeshStandardMaterial({ color: 0xf4f8ff, emissive: 0x8fa4c4, emissiveIntensity: .35, roughness: 1 });
+export const snowball = () => new THREE.Mesh(new THREE.SphereGeometry(.045, 14, 10), snowMat);
+// a ball resting in the right palm; the offset is worked out on the T-pose
+export function heldBall(rig) {
+  const bind = models[rig.kind].source.getObjectByName('mixamorigRightHand').getWorldQuaternion(new THREE.Quaternion());
+  const hand = rig.model.getObjectByName('mixamorigRightHand'), ball = snowball();
+  hand.updateWorldMatrix(true, false);
+  const size = hand.getWorldScale(new THREE.Vector3()).x;
+  ball.position.set(-.08, -.045, 0).applyQuaternion(bind.invert()).divideScalar(size); ball.scale.setScalar(1 / size);
+  hand.add(ball); return ball;
+}
+export const THROW_MS = 500, RELEASE = .55;
+// 0..1 through the throw, or null when not throwing
+export const throwU = rig => { const u = (performance.now() - rig.throwAt) / THROW_MS; return u >= 0 && u < 1 ? u : null; };
+export function curve(u, keys) {
+  let i = 1; while (i < keys.length - 1 && u > keys[i][0]) i++;
+  const [a, x] = keys[i - 1], [b, y] = keys[i];
+  return x + (y - x) * THREE.MathUtils.smoothstep(u, a, b);
+}
+function throwArm(rig) {
+  const u = throwU(rig); if (u === null) return;
+  rig.model.updateWorldMatrix(true, false);
+  const side = new THREE.Vector3(1, 0, 0).applyQuaternion(rig.model.getWorldQuaternion(new THREE.Quaternion()));
+  for (const [name, keys] of [['RightArm', [[0, 0], [.35, -3.3], [RELEASE, -1.7], [.75, -.7], [1, 0]]], ['RightForeArm', [[0, 0], [.35, -1.5], [RELEASE, -.1], [1, 0]]]])
+    turnBone(rig, rig.model.getObjectByName('mixamorig' + name), new THREE.Quaternion().setFromAxisAngle(side, curve(u, keys)));
+}
 export function animateModel(rig, state, t, dt) {
   const moving = state === 'walk' || state === 'run', k = 1 - Math.exp(-(moving ? 10 : 7) * dt);
   const other = state === 'run' ? 'walk' : 'run';
@@ -447,6 +473,7 @@ export function animateModel(rig, state, t, dt) {
   }
   if (rig.hand >= 0 && rig.point) aim(rig);
   if (['idle', 'walk', 'run', 'jump', 'sit'].includes(state)) lookAround(rig, 1 - Math.exp(-12 * dt));
+  throwArm(rig);
   if (rig.holding) for (const [bone, q] of (rig.piggy ? rig.gripBack : rig.grip)) { rig.saved.push([bone, bone.quaternion.clone()]); bone.quaternion.copy(q); }
   if (state === 'bow') { rig.actions.bow.time = t % 3; rig.mixer.update(0); }
   if (state === 'dance' || state === 'kiss' || state === 'hug' || state === 'slow' || state === 'tight') { rig.actions[state].time = state === 'dance' ? t % 4 : state === 'slow' ? t % 8 : Math.min(t, state === 'tight' ? 7.9 : 5.9); rig.mixer.update(0); } // shared clock

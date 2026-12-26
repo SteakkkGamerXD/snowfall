@@ -9,8 +9,8 @@ import * as winter from './winter.js';
 import { BEDS, SOFAS, houses, inside, updateHouses } from './house.js';
 import * as hudKit from './hud.js';
 import { setupMobile, updateMobile } from './mobile.js';
-import { modelReady, ease, reachHand } from './mixamo.js';
-import { updateHands } from './fpview.js';
+import { modelReady, ease, reachHand, heldBall, throwU, THROW_MS, RELEASE } from './mixamo.js';
+import { updateHands, fpBall } from './fpview.js';
 import { updateRabbits } from './rabbits.js';
 import { updateFx, splat, burn } from './fx.js';
 import { S, buildSettings, startAudio, sound, volumes, music } from './ui.js';
@@ -142,14 +142,23 @@ const jump = () => { if (me && idleNow(me) && me.root.position.y === 0) vy = 4.5
 const flakes = new THREE.SphereGeometry(.11, 10, 8), white = new THREE.MeshBasicMaterial({ color: 0xf4f8ff }), shots = [];
 function launch(m) {
   const q = get(m.by); if (!q) return;
-  const from = q.root.position.clone(); from.y = q.body.position.y + 1.35;
-  const mesh = new THREE.Mesh(flakes, white); scene.add(mesh);
-  shots.push({ mesh, from, m, at: performance.now(), ms: m.dist * 55 });
+  q.throwAt = performance.now(); q.thrown = false;
+  if (!q.seat) { q.r = q.root.rotation.y = m.r; }
+  const mesh = new THREE.Mesh(flakes, white); mesh.visible = false; mesh.scale.setScalar(.45); scene.add(mesh);
+  shots.push({ q, mesh, m, at: q.throwAt + THROW_MS * RELEASE, ms: m.dist * 55 });
 }
 function flySnow(now) {
   for (let i = shots.length; i--;) {
     const s = shots[i], u = (now - s.at) / s.ms;
-    if (u < 1) { s.mesh.position.set(s.from.x + Math.sin(s.m.r) * s.m.dist * u, s.from.y - (s.m.hit === null ? u * u * 1.3 : u * .2) + Math.sin(u * Math.PI) * .5, s.from.z + Math.cos(s.m.r) * s.m.dist * u); continue; }
+    if (u < 0) continue;
+    if (!s.from) { // release: start at the hand, land where the server says
+      const q = s.q; q.thrown = true;
+      const hand = q === me && q.fp && fpBall?.parent.visible ? fpBall : q.ball;
+      s.from = hand ? hand.getWorldPosition(new THREE.Vector3()) : q.root.position.clone().setY(q.body.position.y + 1.35);
+      s.end = new THREE.Vector3(q.root.position.x + Math.sin(s.m.r) * s.m.dist, 0, q.root.position.z + Math.cos(s.m.r) * s.m.dist);
+      s.mesh.visible = true; sound(1800, .35, .12);
+    }
+    if (u < 1) { s.mesh.scale.setScalar(.45 + .55 * Math.min(1, u * 3)); s.mesh.position.set(s.from.x + (s.end.x - s.from.x) * u, s.from.y - (s.m.hit === null ? u * u * 1.3 : u * .2) + Math.sin(u * Math.PI) * .5, s.from.z + (s.end.z - s.from.z) * u); continue; }
     s.mesh.scale.setScalar(1 + (u - 1) * 14); // puff
     const hit = s.m.hit !== null && get(s.m.hit);
     if (hit && !s.done) { s.done = true; sound(2500, .8, .25); if (hit === me) { splat(); $('hud').textContent = '❄ You got hit!'; setTimeout(() => me && hud(), 1200); } }
@@ -409,6 +418,11 @@ const frame = now => {
     }
     animate(q, lying ? (q.lay < 0 ? 'passion0' : 'passion1') : q.pair ? q.pair.act : by && q.back ? 'piggy' : by || q.fly ? 'carried' : q.emote && q.state === 'idle' ? q.emote.name : q.state, q.emote?.name === 'bow' ? (now - q.emote.at) / 1000 : q.pair ? Math.max(0, (now - q.pair.at) / 1000) : t, dt);
   }
+  for (const q of everyone()) {
+    if (q.model) q.ball ||= heldBall(q);
+    q.hasBall = q.holds === null && (throwU(q) !== null ? !q.thrown : (winter.state.inv[q.slot] || 0) > 0);
+    if (q.ball) q.ball.visible = q.hasBall && !(q === me && q.fp);
+  }
   for (const q of everyone()) if ((q.pair?.act === 'kiss' || q.pair?.act === 'passion') && q.pair.a === q.slot) embrace(q, get(q.pair.b), now);
   if (preview) animate(preview, 'idle', t, dt);
   const free = near(), holding = me && me.holds !== null;
@@ -478,7 +492,7 @@ const frame = now => {
     throwBtn.hidden = !have || me.holds !== null;
     me.fp = fp && !deep;
     const hands = fp && !deep && !!me.model && !me.seat && !me.pair && !me.fly && !me.emote && me.holds === null && me.heldBy === null && me.buddy === null;
-    updateHands(me, hands, scene, camera, t, dt, yaw);
+    updateHands(me, hands, scene, camera, t, dt, yaw, !!me.hasBall, throwU(me));
     me.mats?.forEach(m => m.userData.fpCut.value = fp && !deep ? (hands ? 2 : 1) : 0); // hides your head in your view only; your shadow keeps it
     const near = fp && !deep ? .03 : .1; if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
     const inBedNow = !!me.seat && 'befiklm'.includes(me.seat[0]), kneel = inBedNow && me.yoga && me.kind === 'male';
