@@ -27,7 +27,7 @@ export function detail() {
     .catch(e => console.warn('Potato mode keeps full character models', e));
   scene.traverse(o => {
     if (o.isPointLight && o.userData.pool) o.visible = !potato;
-    if (!o.isSkinnedMesh) return;
+    if (!o.isSkinnedMesh || o.userData.keep) return;
     const full = o.userData.full ||= o.geometry;
     o.geometry = potato && MeshoptSimplifier ? full.userData.lite ||= simplify(full) : full;
   });

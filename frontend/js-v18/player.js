@@ -70,7 +70,7 @@ export function makePlayer(char) {
   }
   mesh(torso, head);
 
-  const rig = { root, body, hips, torso, arms: [], legs: [], phase: 0 };
+  const rig = { blob, root, body, hips, torso, arms: [], legs: [], phase: 0 };
   for (const s of [-1, 1]) {
     const arm = joint(torso, s * .27, .52, 0), fore = joint(arm, 0, -.38, 0);
     mesh(arm, [shape(fabric(ball(.09)), coat), shape(fabric(cap(.075, .24)), coat, 0, -.19)]);

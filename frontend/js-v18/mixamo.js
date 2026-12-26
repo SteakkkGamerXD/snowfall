@@ -100,19 +100,22 @@ function detailed(face) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .72, side: THREE.DoubleSide });
   const shut = m.userData.shut = { value: 0 };
   const yogaMode = m.userData.yoga = { value: 0 };
+  const fpCut = m.userData.fpCut = { value: 0 };
   m.customProgramCacheKey = () => 'snow' + face;
   m.onBeforeCompile = sh => {
     sh.uniforms.shut = shut;
+    sh.uniforms.fpCut = fpCut;
     sh.uniforms.yogaMode = yogaMode;
 
-    sh.vertexShader = 'attribute vec3 bp; varying vec3 vBp;\n' +
+    sh.vertexShader = 'attribute vec3 bp; varying vec3 vBp; attribute vec2 own; varying vec2 vOwn;\n' +
       sh.vertexShader.replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\n vBp = bp;'
+        '#include <begin_vertex>\n vBp = bp; vOwn = own;'
       );
 
-    sh.fragmentShader = 'uniform float shut; uniform float yogaMode; varying vec3 vBp;\n' +
+    sh.fragmentShader = 'uniform float shut; uniform float yogaMode; uniform float fpCut; varying vec3 vBp; varying vec2 vOwn;\n' +
       sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        if (fpCut > .5 && (!gl_FrontFacing || (fpCut > 2.5 ? vOwn.y < .5 : vOwn.x > .5 || (fpCut > 1.5 && vOwn.y > .5)))) discard;
 
         if (vColor.r < .7 || vColor.g > .7)
           diffuseColor.rgb *= .94 + .06 * sin(vBp.x * 9.) * sin(vBp.y * 9.)
@@ -154,14 +157,30 @@ export function prepare(kind, model) {
 if (o.isSkinnedMesh && !Array.isArray(o.material) && !o.material.map) lips = (kind === 'male' ? paint(o, Math.abs(bone('LeftHand').x) * .98) : paintFemale(o, head, top, bone('Hips'))) || lips;  });
   // Match the walk cycle to the game's 2.5 m/s so the feet slide as little as possible
   const pace = stride * scale / walk.duration, w = pace > .3 ? 2.5 / pace : 1.55;
-  const fpArms = build(model, walk, 'fpArms', .1, () => arms(1.05, .8)).tracks.filter(t => /(Arm|Hand\w*|Spine\d?)\.quaternion/.test(t.name));
   const gripBack = build(model, walk, 'holdBack', .1, () => ({ LeftArm: [.55, 0, -1.2], RightArm: [.55, 0, 1.2], LeftForeArm: [0, -.25, 0], RightForeArm: [0, .25, 0] })).tracks.filter(t => /Arm\.quaternion/.test(t.name));
   const grip = build(model, walk, 'hold', .1, hold).tracks.filter(t => /Arm\.quaternion/.test(t.name));
   const hands = ['Left', 'Right'].map((side, i) => build(model, walk, 'h' + i, .1, hand(side, kind === 'male' ? 1.19 : .89)).tracks.filter(k => new RegExp('mixamorig' + side + '(Fore)?Arm\\.quat').test(k.name)));
   const hipY = (bone('Hips').y - box.min.y) * scale;
   const headBone = model.getObjectByName('mixamorigHead');
+  const face = lips || head.clone().add(new THREE.Vector3(0, 0, 11));
+  const eyes = headBone.worldToLocal(new THREE.Vector3(head.x, face.y + .07 / scale, face.z + .02 / scale));
+  // how much of each vertex belongs to the head/neck (x) or the arms (y); also pick up sleeve and hand colours
+  model.traverse(o => {
+    if (!o.isSkinnedMesh) return;
+    const { skinIndex: si, skinWeight: sw, position } = o.geometry.attributes, own = new Float32Array(position.count * 2);
+    const under = re => o.skeleton.bones.map(b => { for (; b && b.isBone; b = b.parent) if (re.test(b.name)) return true; return false; });
+    const head = under(/(Neck|Head)$/), arm = under(/(Left|Right)Arm$/);
+    for (let i = 0; i < position.count; i++) {
+      for (let j = 0; j < 4; j++) {
+        const b = si.getComponent(i, j), v = sw.getComponent(i, j);
+        if (head[b]) own[i * 2] += v;
+        if (arm[b]) own[i * 2 + 1] += v;
+      }
+    }
+    o.geometry.setAttribute('own', new THREE.BufferAttribute(own, 2));
+  });
   lips = headBone.worldToLocal(lips || head.clone().add(new THREE.Vector3(0, 0, 11)));
-  models[kind] = { lips, fpArms, gripBack, hipY, hands, grip, source: model, scale, speed: { idle: 1, walk: w, run: w * 1.75, jump: .35, dance: 1, carried: 1, kiss: 1, hug: 1, slow: 1, piggy: 1, tight: 1 },
+  models[kind] = { lips, eyes, gripBack, hipY, hands, grip, source: model, scale, speed: { idle: 1, walk: w, run: w * 1.75, jump: .35, dance: 1, carried: 1, kiss: 1, hug: 1, slow: 1, piggy: 1, tight: 1 },
     clips: { walk, run: walk.clone(), jump: walk.clone(), idle: build(model, walk, 'idle', 8, idle(kind === 'female' ? IDLE_F : 1.55)), carried: build(model, walk, 'carried', 1, carried), ...Object.fromEntries(Object.entries({ sit: [sit, 4], lie: [lie, 4], cuddle: [cuddle, 4], yoga: [(t) => yoga(t, kind === 'female'), 4], wave: [wave, 2], cheer: [cheer, 2], piggy: [piggy, 4], slow: [slow(kind === 'female'), 8], bow: [bow, 3], roll: [roll, 2], jig: [jig, 2] }).map(([n, [f, l]]) => [n, build(model, walk, n, l, f)])),
       passion0: build(model, walk, 'passion0', 8, passion(false)), passion1: build(model, walk, 'passion1', 8, passion(true)),
       dance: build(model, walk, 'dance', 4, kind === 'female' ? dance(1.2, .45) : dance(.7, .6)), kiss: build(model, walk, 'kiss', 6, kiss(kind === 'female')), hug: build(model, walk, 'hug', 6, hug(kind === 'female')), tight: build(model, walk, 'tight', 8, tight(kind === 'female')) } };
@@ -311,17 +330,19 @@ function build(source, walk, name, length, pose) {
 }
 
 function attach(rig, kind) {
-  const { source, clips, scale, speed, grip, gripBack, fpArms, hands, hipY } = models[kind];
+  const { source, clips, scale, speed, grip, gripBack, eyes, hands, hipY } = models[kind];
   rig.hipY = hipY; rig.lips = models[kind].lips;
   rig.kind = kind;
   const model = clone(source); model.scale.multiplyScalar(scale);
   rig.hips.visible = false;
   rig.rest = Object.fromEntries(['Left', 'Right'].map(s => [s, model.getObjectByName('mixamorig' + s + 'ForeArm').quaternion.clone()]));
   rig.hands = hands.map(list => list.map(t => [model.getObjectByName(t.name.split('.')[0]), new THREE.Quaternion().fromArray(t.values)]));
-  rig.fpArms = fpArms.map(t => [model.getObjectByName(t.name.split('.')[0]), new THREE.Quaternion().fromArray(t.values)]);
+  rig.eyes = eyes;
   rig.gripBack = gripBack.map(t => [model.getObjectByName(t.name.split('.')[0]), new THREE.Quaternion().fromArray(t.values)]);
   rig.grip = grip.map(t => [model.getObjectByName(t.name.split('.')[0]), new THREE.Quaternion().fromArray(t.values)]); rig.body.add(model);
-  model.traverse(o => { if (o.userData.face) { o.material = detailed(true); rig.shut = o.material.userData.shut; } });
+  rig.mats = [];
+  model.traverse(o => { if (!o.isMesh || !o.material.userData?.shut && !o.userData.face) return;
+    o.material = detailed(!!o.userData.face); rig.mats.push(o.material); if (o.userData.face) rig.shut = o.material.userData.shut; });
   rig.model = model; rig.mixer = new THREE.AnimationMixer(model); rig.actions = {};
   for (const name in clips) {
     const a = rig.mixer.clipAction(clips[name]); a.timeScale = speed[name] ?? 1;
@@ -369,6 +390,27 @@ function lookAround(rig, k) {
   for (const [name, y, p] of [['Spine1', l.y - head, 0], ['Neck', head * .4, pitch * .4], ['Head', head * .6, pitch * .6]])
     turnBone(rig, rig.model.getObjectByName('mixamorig' + name), new THREE.Quaternion().setFromAxisAngle(up, y).multiply(new THREE.Quaternion().setFromAxisAngle(side, p)));
 }
+// One of the character's own arms (real fingers), taken from the T-pose, for the first person view
+export function viewArm(kind, side) {
+  const { source, scale } = models[kind], model = clone(source); model.scale.multiplyScalar(scale);
+  model.updateMatrixWorld(true);
+  const bone = n => model.getObjectByName('mixamorig' + n), sign = side === 'Left' ? -1 : 1;
+  const bends = [];
+  model.traverse(o => {
+    const m = o.isBone && o.name.match(/Hand(Index|Middle|Ring|Pinky)([123])$/);
+    if (m && o.name.includes(side)) bends.push([o, o.parent.getWorldQuaternion(new THREE.Quaternion()), { Index: .12, Middle: .18, Ring: .24, Pinky: .3 }[m[1]]]);
+    if (!o.isMesh) return;
+    o.castShadow = false; o.frustumCulled = false; o.userData.keep = true; // keep full detail fingers
+    if (!o.material.userData?.shut) return void (o.visible = false);
+    o.material = detailed(!!o.userData.face); o.material.userData.fpCut.value = 3;
+  });
+  for (const [o, p, a] of bends) // relaxed, slightly curled fingers
+    o.quaternion.premultiply(p.clone().invert().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), sign * a)).multiply(p));
+  const wrist = bone(side + 'Hand').getWorldPosition(new THREE.Vector3());
+  const along = wrist.clone().sub(bone(side + 'ForeArm').getWorldPosition(new THREE.Vector3())).normalize();
+  bone((side === 'Left' ? 'Right' : 'Left') + 'Arm').scale.setScalar(.001); // only one arm per copy
+  return { model, wrist, along };
+}
 export function animateModel(rig, state, t, dt) {
   const moving = state === 'walk' || state === 'run', k = 1 - Math.exp(-(moving ? 10 : 7) * dt);
   const other = state === 'run' ? 'walk' : 'run';
@@ -378,7 +420,7 @@ export function animateModel(rig, state, t, dt) {
     const a = rig.actions[name], w = a.getEffectiveWeight();
     a.setEffectiveWeight(w + ((name === state ? 1 : 0) - w) * (state.startsWith('passion') ? 1 : k));
   }
-  if (rig.saved) for (const [bone, q] of rig.saved) bone.quaternion.copy(q);
+  if (rig.saved) for (let i = rig.saved.length; i--;) rig.saved[i][0].quaternion.copy(rig.saved[i][1]);
   rig.saved = [];
   rig.mixer.update(dt);
   if (rig.kind === 'male') {
@@ -405,8 +447,6 @@ export function animateModel(rig, state, t, dt) {
   }
   if (rig.hand >= 0 && rig.point) aim(rig);
   if (['idle', 'walk', 'run', 'jump', 'sit'].includes(state)) lookAround(rig, 1 - Math.exp(-12 * dt));
-  if (rig.fp && !rig.holding && rig.hand < 0 && ['idle', 'walk', 'run', 'jump'].includes(state))
-    for (const [bone, q] of rig.fpArms) { rig.saved.push([bone, bone.quaternion.clone()]); bone.quaternion.copy(q); }
   if (rig.holding) for (const [bone, q] of (rig.piggy ? rig.gripBack : rig.grip)) { rig.saved.push([bone, bone.quaternion.clone()]); bone.quaternion.copy(q); }
   if (state === 'bow') { rig.actions.bow.time = t % 3; rig.mixer.update(0); }
   if (state === 'dance' || state === 'kiss' || state === 'hug' || state === 'slow' || state === 'tight') { rig.actions[state].time = state === 'dance' ? t % 4 : state === 'slow' ? t % 8 : Math.min(t, state === 'tight' ? 7.9 : 5.9); rig.mixer.update(0); } // shared clock

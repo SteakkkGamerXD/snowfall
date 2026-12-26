@@ -10,6 +10,7 @@ import { BEDS, SOFAS, houses, inside, updateHouses } from './house.js';
 import * as hudKit from './hud.js';
 import { setupMobile, updateMobile } from './mobile.js';
 import { modelReady, ease, reachHand } from './mixamo.js';
+import { updateHands } from './fpview.js';
 import { updateRabbits } from './rabbits.js';
 import { updateFx, splat, burn } from './fx.js';
 import { S, buildSettings, startAudio, sound, volumes, music } from './ui.js';
@@ -362,6 +363,7 @@ const frame = now => {
     q.sync = q.buddy !== null && !q.lead ? get(q.buddy) : null;
     const by = q.heldBy !== null && get(q.heldBy);
     q.holding = q.holds !== null;
+    q.blob.visible = !q.seat; // the round fake shadow stands upright on a lying body
     q.piggy = q.holding && !!get(q.holds)?.back;
     q.hand = q.buddy === null ? -1 : q.lead ? 0 : 1;
     const mate = q.buddy !== null && get(q.buddy);
@@ -475,12 +477,20 @@ const frame = now => {
     syncBag(have);
     throwBtn.hidden = !have || me.holds !== null;
     me.fp = fp && !deep;
-    me.model?.getObjectByName('mixamorigHead')?.scale.setScalar(fp && !deep ? .001 : 1); // hide only your own head
-    if (fp && me.seat !== fpSeat) { fpSeat = me.seat; if (me.seat) yaw = me.root.rotation.y + Math.PI; }
+    const hands = fp && !deep && !!me.model && !me.seat && !me.pair && !me.fly && !me.emote && me.holds === null && me.heldBy === null && me.buddy === null;
+    updateHands(me, hands, scene, camera, t, dt, yaw);
+    me.mats?.forEach(m => m.userData.fpCut.value = fp && !deep ? (hands ? 2 : 1) : 0); // hides your head in your view only; your shadow keeps it
+    const near = fp && !deep ? .03 : .1; if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
+    const inBedNow = !!me.seat && 'befiklm'.includes(me.seat[0]), kneel = inBedNow && me.yoga && me.kind === 'male';
+    const flat = inBedNow && !kneel, facing = kneel ? 0 : me.root.rotation.y + Math.PI;
+    const seatKey = me.seat ? me.seat + (me.yoga ? 'y' : '') : null;
+    if (!fp) fpSeat = null;
+    else if (seatKey !== fpSeat) { fpSeat = seatKey; if (me.seat) { yaw = facing; pitch = flat ? .35 : .2; } }
+    if (fp && inBedNow) yaw = facing + THREE.MathUtils.clamp(Math.atan2(Math.sin(yaw - facing), Math.cos(yaw - facing)), -1.4, 1.4);
     if (fp && !deep) { // eyes follow the head bone, so sitting and lying work too
       const head = me.model?.getObjectByName('mixamorigHead');
-      if (head) head.getWorldPosition(camera.position); else camera.position.copy(me.root.position).setY(me.body.position.y + 1.55);
-      camera.position.y += .07; camera.position.x -= Math.sin(yaw) * .1; camera.position.z -= Math.cos(yaw) * .1;
+      if (head && me.eyes) { head.updateWorldMatrix(true, false); head.localToWorld(camera.position.copy(me.eyes)); } else camera.position.copy(me.root.position).setY(me.body.position.y + 1.55);
+      if (flat) camera.position.y += .14; // head raised on the pillow, so you see over your chest and knees
       lookAt.set(-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).add(camera.position);
       // never end up inside someone else's head; during a shared action, look at their face
       for (const o of others.values()) {
