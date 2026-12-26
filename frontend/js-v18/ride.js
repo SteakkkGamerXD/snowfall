@@ -19,7 +19,7 @@ const cap = (r, l) => new THREE.CapsuleGeometry(r, l, 4, 12), cyl = (a, b, h) =>
 const tube = (pts, r) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), 24, r, 7);
 
 // ---- sleigh (faces +z) ----
-export const sleigh = new THREE.Group(); scene.add(sleigh);
+export const sleigh = new THREE.Group(); sleigh.userData.cull = 'moving'; scene.add(sleigh);
 const side = new THREE.Shape();
 side.moveTo(-1.25, .4); side.lineTo(.8, .4); side.bezierCurveTo(1.3, .45, 1.45, .9, 1.3, 1.25);
 side.bezierCurveTo(1.1, .95, .9, .8, .5, .78); side.bezierCurveTo(0, .72, -.5, .7, -.8, .95);
@@ -73,9 +73,9 @@ const frame = [soft(2.2, .3, 2.6, WOOD, 0, .2, 0), soft(2.05, .22, 2.45, CREAM, 
 for (const x of [-.5, .5]) frame.push(part(cap(.17, .45), 0xffffff, x, .57, -.95, 0, 0, Math.PI / 2));
 for (const x of [-1.13, 1.13]) for (const z of [-1.34, 1.34]) frame.push(part(cyl(.08, .08, 1.3), WOOD, x, .65, z), part(ball(.11), GOLD, x, 1.35, z));
 mesh(bed, frame);
-for (const b of Object.values(BEDS)) { const copy = bed.clone(); copy.position.set(b.x, heightAt(b.x, b.z), b.z); scene.add(copy); obstacles.push({ x: b.x, z: b.z, r: 1.2 }); }
+for (const b of Object.values(BEDS)) { const copy = bed.clone(); copy.position.set(b.x, heightAt(b.x, b.z), b.z); copy.userData.cull = true; scene.add(copy); obstacles.push({ x: b.x, z: b.z, r: 1.1, hw: 1.18, hd: 1.42 }); }
 const lamp = new THREE.PointLight(0xffc27a, 6, 7); lamp.position.set(0, 1.8, -1.2); bed.add(lamp);
-const bedBlock = { x: BED.x, z: BED.z, r: 1.3 }, block = { x: 0, z: 0, r: 1.5 }; obstacles.push(bedBlock, block);
+const bedBlock = { x: BED.x, z: BED.z, r: 1.1, hw: 1.18, hd: 1.42 }, block = { x: 0, z: 0, r: 1, hw: 1.05, hd: 2.85 }; obstacles.push(bedBlock, block);
 
 export const ride = { x: 7, z: -3, r: 0, speed: 0 };
 const tx = new THREE.Vector3();
@@ -107,26 +107,51 @@ export function updateSleigh(t, dt, remote, riding) {
     d.position.y = Math.abs(Math.sin(roll)) * .09 * gait + Math.sin(t * 1.7) * .008;
     for (const l of legs) l.g.rotation.x = Math.sin(roll + l.phase) * .75 * gait;
   }
-  block.x = p.x; block.z = p.z; block.r = riding ? 0 : 1.5;
+  block.x = p.x + s; block.z = p.z + c; block.a = sleigh.rotation.y; block.off = riding; block.r = riding ? 0 : 1; // sleigh and both reindeer
   return moved;
 }
 // Put a seated player on the sleigh, a bed or a bench
-export function seatPlayer(q, cuddling, u) {
+export function seatPlayer(q, cuddling, u, yoga = false, isMale = false) {
   const i = +q.seat[1], s = i ? 1 : -1;
   if (q.seat[0] === 's') {
     sleigh.updateMatrixWorld();
     tx.set(s * .36, .75, -.45).applyMatrix4(sleigh.matrixWorld);
     q.root.position.set(tx.x, 0, tx.z); q.root.rotation.y = sleigh.rotation.y;
     q.body.position.set(0, tx.y + .08 - (q.hipY || .85), 0); q.body.rotation.set(0, 0, 0);
-  } else if (!'befi'.includes(q.seat[0])) {
+  } else if (!'befiklm'.includes(q.seat[0])) {
     const b = SOFAS[q.seat[0]] || BENCHES[q.seat[0] === 'c' ? 0 : 1], side = s * .42;
     q.root.position.set(b.x + Math.cos(b.r) * side, 0, b.z - Math.sin(b.r) * side); q.root.rotation.y = b.r;
     q.body.position.set(0, heightAt(b.x, b.z) + .64 - (q.hipY || .85), 0); q.body.rotation.set(0, 0, 0);
-  } else { // lying down, head on the pillow; a roll moves both together, side by side
+  } else if (yoga) {
+    const spot = BEDS[q.seat[0]] || BED;
+
+    // Center everyone on the bed
+    q.root.position.set(spot.x, 0, spot.z);
+    q.root.rotation.y = 0;
+
+      if (isMale) {
+        q.body.position.set(
+          0,
+          heightAt(spot.x, spot.z) + 1.5 - (q.hipY || .85),
+          0
+        );
+
+        q.body.rotation.set(0, Math.PI, 0);
+      } else {
+      // Female: preserve the existing lying-down body orientation
+      q.body.position.set(
+        0,
+        heightAt(spot.x, spot.z) + .68,
+        .72
+      );
+      q.body.rotation.set(-Math.PI / 2, 0, 0);
+    }
+  } else { // lying down, head on the pillow
     const spot = BEDS[q.seat[0]] || BED, busy = u > 0 && u < 1;
     const roll = busy ? Math.sin(u * Math.PI * 2) * Math.PI * .9 : 0, held = cuddling || busy;
     const d = held ? .19 : .5, base = held ? -s * 1.35 : 0;
-    q.root.position.set(spot.x + s * d * Math.cos(roll) - roll * .12, 0, spot.z); q.root.rotation.y = 0;
+    q.root.position.set(spot.x + s * d * Math.cos(roll) - roll * .12, 0, spot.z);
+    q.root.rotation.y = 0;
     q.body.position.set(0, heightAt(spot.x, spot.z) + (held ? .76 : .68) + d * Math.abs(Math.sin(roll)) + s * d * Math.sin(roll), .72);
     q.body.rotation.set(-Math.PI / 2, base - roll, 0);
   }

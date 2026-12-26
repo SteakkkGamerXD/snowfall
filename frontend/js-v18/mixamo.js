@@ -8,7 +8,8 @@ const waiting = [], sin = Math.sin, PI = Math.PI;
 
 // Give an untextured model a winter outfit, coloured by which bone moves each vertex
 // The male mesh is made of separate pieces (hair, eyes, hoodie...), so colour it piece by piece
-function paint(mesh) {
+function paint(mesh, wrist) {
+  const mouth = new THREE.Vector3(); let count = 0;
   const g = mesh.geometry, pos = g.attributes.position, n = pos.count, parent = [], ids = new Map(), of = [], pts = [], v = new THREE.Vector3();
   const find = i => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
   let H = 0;
@@ -32,32 +33,101 @@ function paint(mesh) {
     else if (lo < 100) hex = 0xd92b2b;
     else if (lo < 126 && hi < 138) hex = 0xf1ece4; // drawstrings
     else if (lo >= 140) hex = hi >= 162 ? 0x2c5f9e : hi <= 146 ? 0xb8706a : 0x1d2333; // hair, mouth, eyes
+    if (Math.abs(pts[i].x) > wrist) hex = 0xf2c3a0;
+    if (hex === 0xb8706a) { mouth.add(pts[i]); count++; }
     c.set(hex).toArray(colors, i * 3);
   });
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  mesh.material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  g.setAttribute('bp', new THREE.Float32BufferAttribute(pts.flatMap(p => [p.x, p.y, p.z]), 3));
+  mesh.material = detailed(false);
+  return count ? mouth.divideScalar(count) : null;
 }
 
 // Female outfit colours, matched to the reference picture: one mesh per material
-function paintFemale(mesh, head, top) {
+function paintFemale(mesh, head, top, hips) {
   const g = mesh.geometry, n = g.attributes.position.count, name = mesh.material.name;
+  mesh.userData.outfitPart = name;
+
   const base = { material3: 0xe9e9ea, material4: 0x25262a, material2: 0x6e4e3e, material5: 0xe4e2e0 }[name] ?? 0xeabda6;
   const v = new THREE.Vector3(), pts = [], box = new THREE.Box3();
   for (let i = 0; i < n; i++) { const p = mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld).clone(); pts.push(p); box.expandByPoint(p); }
-  const colors = new Float32Array(n * 3), c = new THREE.Color(), h = top - head.y;
+  const colors = new Float32Array(n * 3), c = new THREE.Color();
   pts.forEach((p, i) => {
     let hex = base;
     // white waistband edge and leg hems on the shorts, plus two drawstrings
     if (name === 'material4' && (p.y < box.min.y + 1.3 || (p.z > box.max.z - 3 && Math.abs(Math.abs(p.x) - 1.6) < .5 && p.y > box.max.y - 13))) hex = 0xf2f2f2;
-    if (name === 'Material_1' && p.z > box.max.z - 5) {
-      const eye = ((Math.abs(p.x) - 3.2) / 1.8) ** 2 + ((p.y - head.y - h * .34) / 1) ** 2;
-      if (eye < 1) hex = 0x3a2620;
-      else if ((p.x / 2.2) ** 2 + ((p.y - head.y - h * .1) / .7) ** 2 < 1) hex = 0xc4706c;
+    // black oval on the skin under the shorts, in case it pokes through
+    if (base === 0xeabda6) {
+      const dx = (p.x - hips.x) / 1, dy = (p.y - (hips.y - 13)) / 2;
+      if (dx * dx + dy * dy < 1) hex = 0xBB7777;
+    }
+    // top-coloured spots on the skin under the chest
+    if (base === 0xeabda6 && p.z > head.z) {
+      const dx = (Math.abs(p.x - head.x) - 8) / 1, dy = (p.y - (head.y - 25)) / 1;
+      if (dx * dx + dy * dy < 1) hex = 0xBB7777;
     }
     c.set(hex).toArray(colors, i * 3);
   });
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  mesh.material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  g.setAttribute('bp', new THREE.Float32BufferAttribute(pts.flatMap(p => [p.x - head.x, p.y - head.y, p.z - head.z]), 3));
+  mesh.userData.face = name === 'Material_1';
+  mesh.material = detailed(mesh.userData.face);
+  if (!mesh.userData.face) return null;
+  return pts.filter(p => Math.abs(p.x - head.x) < .8 && Math.abs(p.y - head.y + .8) < .5).reduce((a, p) => !a || p.z > a.z ? p : a, null);
+}
+// Per-pixel detail: woven grain on clothes, and on the female face crisp eyes, brows and lips
+const FACE = `
+  if (vBp.z > 8.) {
+    vec2 p = vBp.xy; float ax = abs(p.x);
+    vec2 e = vec2(ax - 4.8, p.y - 5.3);
+    float open = 1.35 * (1. - shut), d = length(e / vec2(2.05, max(open, .01)));
+    if (d < 1. && open > .1) {
+      float r = length(e - vec2(-.15, -.05));
+      vec3 c = vec3(.83, .82, .85);
+      if (r < 1.12) c = mix(vec3(.16, .07, .025), vec3(.05, .018, .008), smoothstep(.55, 1.1, r));
+      if (r < .5) c = vec3(.004);
+      if (length(vec2(p.x - sign(p.x) * 4.65 - .4, p.y - 5.75)) < .27) c = vec3(1.);
+      diffuseColor.rgb = c * mix(1., .65, smoothstep(.2, 1.2, e.y));
+    }
+    float lid = 5.3 + open * sqrt(max(0., 1. - pow(e.x / 2.05, 2.))) - shut * (.5 - .12 * e.x * e.x);
+    if (abs(e.x) < 2.25 && abs(p.y - lid) < .17 + .1 * smoothstep(0., 2., e.x)) diffuseColor.rgb = vec3(.012, .006, .004);
+    if (ax > 2.6 && ax < 7. && abs(p.y - 9.6 + .07 * pow(ax - 5.2, 2.)) < .34 - .04 * (ax - 2.6)) diffuseColor.rgb = vec3(.07, .03, .015);
+    float lip = length(vec2(p.x / 1.75, (p.y + .8) / .65));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.5, .13, .14), (1. - smoothstep(.7, 1.05, lip)) * .85);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.8, .25, .2), .22 * (1. - smoothstep(.3, 1.8, length(vec2(ax - 5.8, p.y - 2.3)))));
+  }`;
+function detailed(face) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .72, side: THREE.DoubleSide });
+  const shut = m.userData.shut = { value: 0 };
+  const yogaMode = m.userData.yoga = { value: 0 };
+  m.customProgramCacheKey = () => 'snow' + face;
+  m.onBeforeCompile = sh => {
+    sh.uniforms.shut = shut;
+    sh.uniforms.yogaMode = yogaMode;
+
+    sh.vertexShader = 'attribute vec3 bp; varying vec3 vBp;\n' +
+      sh.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n vBp = bp;'
+      );
+
+    sh.fragmentShader = 'uniform float shut; uniform float yogaMode; varying vec3 vBp;\n' +
+      sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+
+        if (vColor.r < .7 || vColor.g > .7)
+          diffuseColor.rgb *= .94 + .06 * sin(vBp.x * 9.) * sin(vBp.y * 9.)
+          + .05 * fract(sin(dot(floor(vBp * 4.), vec3(12.9, 78.2, 37.7))) * 43758.5);
+
+        // male yoga: warmer red workout pants
+        if (yogaMode > 0.5 && distance(vColor.rgb, vec3(.155, .025, .018)) < .02) {
+          diffuseColor.rgb = vec3(.888, .546, .352);
+        }
+
+        ${face ? FACE : ''}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += diffuseColor.rgb * (.1 + .22 * pow(1. - abs(dot(normalize(vViewPosition), normal)), 3.));`);
+  };
+  return m;
 }
 
 export function prepare(kind, model) {
@@ -77,20 +147,23 @@ export function prepare(kind, model) {
   const bone = n => model.getObjectByName('mixamorig' + n).getWorldPosition(new THREE.Vector3());
   const head = bone('Head'), top = bone('HeadTop_End').y;
   const box = new THREE.Box3().setFromObject(model), scale = HEIGHT[kind] / (box.max.y - box.min.y);
+  let lips = null;
   model.traverse(o => {
     if (!o.isMesh) return;
     o.castShadow = true; o.frustumCulled = false;
-    if (o.isSkinnedMesh && !Array.isArray(o.material) && !o.material.map) kind === 'male' ? paint(o) : paintFemale(o, head, top);
-  });
+if (o.isSkinnedMesh && !Array.isArray(o.material) && !o.material.map) lips = (kind === 'male' ? paint(o, Math.abs(bone('LeftHand').x) * .98) : paintFemale(o, head, top, bone('Hips'))) || lips;  });
   // Match the walk cycle to the game's 2.5 m/s so the feet slide as little as possible
   const pace = stride * scale / walk.duration, w = pace > .3 ? 2.5 / pace : 1.55;
-  const fpArms = build(model, walk, 'fpArms', .1, () => arms(1.05, .8)).tracks.filter(t => /Arm\.quaternion/.test(t.name));
+  const fpArms = build(model, walk, 'fpArms', .1, () => arms(1.05, .8)).tracks.filter(t => /(Arm|Hand\w*|Spine\d?)\.quaternion/.test(t.name));
   const gripBack = build(model, walk, 'holdBack', .1, () => ({ LeftArm: [.55, 0, -1.2], RightArm: [.55, 0, 1.2], LeftForeArm: [0, -.25, 0], RightForeArm: [0, .25, 0] })).tracks.filter(t => /Arm\.quaternion/.test(t.name));
   const grip = build(model, walk, 'hold', .1, hold).tracks.filter(t => /Arm\.quaternion/.test(t.name));
   const hands = ['Left', 'Right'].map((side, i) => build(model, walk, 'h' + i, .1, hand(side, kind === 'male' ? 1.19 : .89)).tracks.filter(k => new RegExp('mixamorig' + side + '(Fore)?Arm\\.quat').test(k.name)));
   const hipY = (bone('Hips').y - box.min.y) * scale;
-  models[kind] = { fpArms, gripBack, hipY, hands, grip, source: model, scale, speed: { idle: 1, walk: w, run: w * 1.75, jump: .35, dance: 1, carried: 1, kiss: 1, hug: 1, slow: 1, piggy: 1, tight: 1 },
-    clips: { walk, run: walk.clone(), jump: walk.clone(), idle: build(model, walk, 'idle', 8, idle(kind === 'female' ? IDLE_F : 1.55)), carried: build(model, walk, 'carried', 1, carried), ...Object.fromEntries(Object.entries({ sit: [sit, 4], lie: [lie, 4], cuddle: [cuddle, 4], wave: [wave, 2], cheer: [cheer, 2], piggy: [piggy, 4], slow: [slow(kind === 'female'), 8], bow: [bow, 3], roll: [roll, 2], jig: [jig, 2] }).map(([n, [f, l]]) => [n, build(model, walk, n, l, f)])),
+  const headBone = model.getObjectByName('mixamorigHead');
+  lips = headBone.worldToLocal(lips || head.clone().add(new THREE.Vector3(0, 0, 11)));
+  models[kind] = { lips, fpArms, gripBack, hipY, hands, grip, source: model, scale, speed: { idle: 1, walk: w, run: w * 1.75, jump: .35, dance: 1, carried: 1, kiss: 1, hug: 1, slow: 1, piggy: 1, tight: 1 },
+    clips: { walk, run: walk.clone(), jump: walk.clone(), idle: build(model, walk, 'idle', 8, idle(kind === 'female' ? IDLE_F : 1.55)), carried: build(model, walk, 'carried', 1, carried), ...Object.fromEntries(Object.entries({ sit: [sit, 4], lie: [lie, 4], cuddle: [cuddle, 4], yoga: [(t) => yoga(t, kind === 'female'), 4], wave: [wave, 2], cheer: [cheer, 2], piggy: [piggy, 4], slow: [slow(kind === 'female'), 8], bow: [bow, 3], roll: [roll, 2], jig: [jig, 2] }).map(([n, [f, l]]) => [n, build(model, walk, n, l, f)])),
+      passion0: build(model, walk, 'passion0', 8, passion(false)), passion1: build(model, walk, 'passion1', 8, passion(true)),
       dance: build(model, walk, 'dance', 4, kind === 'female' ? dance(1.2, .45) : dance(.7, .6)), kiss: build(model, walk, 'kiss', 6, kiss(kind === 'female')), hug: build(model, walk, 'hug', 6, hug(kind === 'female')), tight: build(model, walk, 'tight', 8, tight(kind === 'female')) } };
   for (let i = waiting.length; i--;) if (waiting[i][1] === kind) attach(...waiting.splice(i, 1)[0]);
 }
@@ -110,7 +183,7 @@ const reach = (e, fwd, bend, down) => ({
 // kiss: he bows to her and holds her waist, she lifts her chin and reaches to his shoulders
 const kiss = female => t => {
   const e = ease(t);
-  return female ? { ...reach(e, 1.55, .9, 1.45), Spine: [.1 * e, 0, 0], Spine2: [.14 * e, 0, 0], Head: [-.34 * e, 0, .16 * e], hips: [0, 4 * e] }
+  return female ? { ...reach(e, 1.55, .9, 1.45), Spine: [.1 * e, 0, 0], Spine2: [.14 * e, 0, 0], Neck: [-.1 * e, 0, 0], Head: [-.48 * e, 0, .16 * e], hips: [0, 4 * e] }
     : { ...reach(e, .75, 1.0, 1.55), Spine1: [.17 * e, 0, 0], Spine2: [.2 * e, 0, 0], Head: [0, 0, .16 * e] };
 };
 // hug: chests together, heads side by side, arms wrapped round the other's back
@@ -125,6 +198,13 @@ const tight = female => t => {
     LeftForeArm: [0, -.7 * e, -(female ? .7 : 1) * e], RightForeArm: [0, .7 * e, (female ? .7 : 1) * e],
     Spine1: [.05 * e + squeeze, 0, .1 * e], Spine2: [.1 * e, 0, .12 * e], Head: [.1 * e, 0, .24 * e] };
 };
+// passion0 lies on the back, passion1 lies on top; hands are placed afterwards
+const passion = top => t => {
+  const b = sin(t * PI * .6), n = sin(t * PI / 2), a = top ? -1 : -1.2;
+  return { LeftArm: [a, 0, -1], RightArm: [a, 0, 1], LeftForeArm: [0, -.9, 0], RightForeArm: [0, .9, 0],
+    Spine1: [b * .025, 0, 0], Head: [(top ? -.3 : -.1) + n * .03, b * .05, .17 + n * .03],
+    LeftUpLeg: [0, 0, .06], RightUpLeg: [0, 0, -.06], LeftLeg: [top ? .3 + b * .15 : 0, 0, 0], RightLeg: [top ? .12 : 0, 0, 0] };
+};
 const sit = t => ({ LeftArm: [-.15, 0, -1.42], RightArm: [-.15, 0, 1.42], LeftForeArm: [0, -.85, -.32], RightForeArm: [0, .85, .32], Spine: [-.07, 0, 0], Spine1: [sin(t * PI / 2) * .02, 0, 0], Spine2: [.05, 0, 0], LeftUpLeg: [-1.52, 0, .08], RightUpLeg: [-1.52, 0, -.08], LeftLeg: [1.42, 0, 0], RightLeg: [1.42, 0, 0], Head: [0, sin(t * PI / 2) * .15, 0] });
 // piggyback: arms over the shoulders, knees hugging the carrier's waist
 const piggy = t => ({ LeftArm: [-1.2, 0, -1.08], RightArm: [-1.2, 0, 1.08], LeftForeArm: [0, -.9, -.55], RightForeArm: [0, .9, .55], Spine: [.2, 0, 0], Spine2: [.12, 0, 0], Head: [.05, 0, .14 + sin(t * PI / 2) * .03],
@@ -137,6 +217,53 @@ const slow = female => t => {
 };
 const lie = t => ({ LeftArm: [-.05, 0, -1.45], RightArm: [-.05, 0, 1.45], Spine1: [sin(t * PI) * .025, 0, 0] });
 const cuddle = t => ({ ...arms(1.25, .8), Head: [.18, 0, 0], LeftUpLeg: [-.3, 0, 0], LeftLeg: [.4, 0, 0], Spine1: [sin(t * PI) * .03, 0, 0] });
+// Solo bed stretch: supine knees-to-chest. Thighs draw close to the torso,
+// knees angle gently outward, and bent arms rest against the fronts of the thighs.
+const yoga = (t, female = false) => {
+  const breathe = sin(t * PI * 2) * 0.9;
+
+  if (female) {
+    return {
+      LeftArm: [-.48, 0, -.78],
+      RightArm: [-.48, 0, .78],
+      LeftForeArm: [-.5, -.08, -.18],
+      RightForeArm: [-.5, -.08, .18],
+      LeftHand: [-.12, 0, -.08],
+      RightHand: [-.12, 0, .08],
+      LeftUpLeg: [-2.15, .25, .65],
+      RightUpLeg: [-2.15, -.25, -.65],
+      LeftLeg: [1.35, 0, 0],
+      RightLeg: [1.35, 0, 0],
+      Spine1: [breathe, 0, 0],
+      Head: [.06, 0, 0]
+    };
+  }
+
+    return {
+      // Arms hanging down, hands near the thighs
+      LeftArm: [-.15, 0, -1.4],
+      RightArm: [-.15, 0, 1.4],
+      LeftForeArm: [-.2, 0, 0],
+      RightForeArm: [-.2, 0, 0],
+
+      // Thighs vertical
+      LeftUpLeg: [0, 0, 0],
+      RightUpLeg: [0, 0, 0],
+
+      // Shins flat on the mattress, pointing back
+      LeftLeg: [1.57, 0, 0],
+      RightLeg: [1.57, 0, 0],
+      LeftFoot: [.85, 0, 0],
+      RightFoot: [.85, 0, 0],
+
+      Spine1: [breathe, 0, 0],
+
+      // Lower the body so the knees meet the mattress
+      hips: [0, -42]
+    };
+};
+
+
 const wave = t => ({ LeftArm: [-.03, 0, -1.55], RightArm: [0, 0, -.6], RightForeArm: [-.8, 0, -1.1 - sin(t * PI * 3) * .45, 'ZYX'], RightHand: [-.77, 0, 0], Head: [0, 0, .08] });
 const cheer = t => ({ LeftArm: [0, 0, 1.1 + sin(t * PI * 4) * .2], RightArm: [0, 0, -1.1 - sin(t * PI * 4) * .2], LeftForeArm: [-.8, 0, 0], RightForeArm: [-.8, 0, 0], LeftHand: [-.77, 0, 0], RightHand: [-.77, 0, 0], Head: [-.2, 0, 0], hips: [0, Math.abs(sin(t * PI * 2)) * 9] });
 const roll = () => ({ LeftArm: [-.5, 0, -1.5], RightArm: [-.5, 0, 1.5], LeftForeArm: [0, -1.9, 0], RightForeArm: [0, 1.9, 0], LeftUpLeg: [-.45, 0, 0], RightUpLeg: [-.3, 0, 0], LeftLeg: [.8, 0, 0], RightLeg: [.55, 0, 0], Head: [.15, 0, 0] });
@@ -146,7 +273,8 @@ const jig = t => { const b = sin(t * PI * 2); return { LeftArm: [-.8, 0, -.9 + b
 const hand = (side, down) => () => ({ [side + 'Arm']: [-.06, 0, (side === 'Left' ? -1 : 1) * down], [side + 'ForeArm']: [0, 0, 0] });
 const idle = down => t => { // 8 s: breathing, a slow weight shift, relaxed arms and a look around
   const breath = sin(t * PI), sway = sin(t * PI / 4);
-  return { LeftArm: [-.03, 0, -down], RightArm: [-.03, 0, down], LeftForeArm: [0, -.1 - breath * .04, 0], RightForeArm: [0, .1 + breath * .04, 0], Spine1: [breath * .025, 0, 0], Spine: [0, 0, sway * .025],
+  const sh = down > 1.5 ? .34 : 0, arm = down > 1.5 ? 1.17 : down; // the male hoodie bulges unless the collarbone shares the drop
+  return { LeftShoulder: [0, 0, -sh], RightShoulder: [0, 0, sh], LeftArm: [-.06, 0, -arm], RightArm: [-.06, 0, arm], LeftForeArm: [0, -.22 - breath * .04, 0], RightForeArm: [0, .22 + breath * .04, 0], Spine1: [breath * .025, 0, 0], Spine: [0, 0, sway * .025],
     Head: [breath * .015, sin(t * PI / 4 + 1) * .22, -sway * .04], hips: [sway * 2.5, -Math.abs(sway) * .4] };
 };
 const dance = (fwd, bend) => t => {
@@ -184,7 +312,8 @@ function build(source, walk, name, length, pose) {
 
 function attach(rig, kind) {
   const { source, clips, scale, speed, grip, gripBack, fpArms, hands, hipY } = models[kind];
-  rig.hipY = hipY;
+  rig.hipY = hipY; rig.lips = models[kind].lips;
+  rig.kind = kind;
   const model = clone(source); model.scale.multiplyScalar(scale);
   rig.hips.visible = false;
   rig.rest = Object.fromEntries(['Left', 'Right'].map(s => [s, model.getObjectByName('mixamorig' + s + 'ForeArm').quaternion.clone()]));
@@ -192,6 +321,7 @@ function attach(rig, kind) {
   rig.fpArms = fpArms.map(t => [model.getObjectByName(t.name.split('.')[0]), new THREE.Quaternion().fromArray(t.values)]);
   rig.gripBack = gripBack.map(t => [model.getObjectByName(t.name.split('.')[0]), new THREE.Quaternion().fromArray(t.values)]);
   rig.grip = grip.map(t => [model.getObjectByName(t.name.split('.')[0]), new THREE.Quaternion().fromArray(t.values)]); rig.body.add(model);
+  model.traverse(o => { if (o.userData.face) { o.material = detailed(true); rig.shut = o.material.userData.shut; } });
   rig.model = model; rig.mixer = new THREE.AnimationMixer(model); rig.actions = {};
   for (const name in clips) {
     const a = rig.mixer.clipAction(clips[name]); a.timeScale = speed[name] ?? 1;
@@ -212,6 +342,33 @@ function aim(rig) {
   const parent = arm.parent.getWorldQuaternion(new THREE.Quaternion());
   arm.quaternion.premultiply(parent.clone().invert().multiply(turn).multiply(parent));
 }
+const turnBone = (rig, bone, turn) => {
+  rig.saved.push([bone, bone.quaternion.clone()]);
+  bone.parent.updateWorldMatrix(true, false);
+  const p = bone.parent.getWorldQuaternion(new THREE.Quaternion());
+  bone.quaternion.premultiply(p.clone().invert().multiply(turn).multiply(p));
+};
+export function reachHand(rig, side, target, u) {
+  const [a, b, c] = ['Arm', 'ForeArm', 'Hand'].map(n => rig.model.getObjectByName('mixamorig' + side + n));
+  const at = o => { o.updateWorldMatrix(true, false); return o.getWorldPosition(new THREE.Vector3()); };
+  const A = at(a), Bp = at(b), C = at(c), goal = C.clone().lerp(target, u), ab = A.distanceTo(Bp), bc = Bp.distanceTo(C);
+  const want = Math.min(ab + bc - .005, Math.max(Math.abs(ab - bc) + .01, A.distanceTo(goal)));
+  const u1 = A.clone().sub(Bp).normalize(), u2 = C.clone().sub(Bp).normalize(), axis = u1.clone().cross(u2).normalize();
+  const now = u1.angleTo(u2), need = Math.acos(THREE.MathUtils.clamp((ab * ab + bc * bc - want * want) / (2 * ab * bc), -1, 1));
+  turnBone(rig, b, new THREE.Quaternion().setFromAxisAngle(axis, need - now));
+  turnBone(rig, a, new THREE.Quaternion().setFromUnitVectors(at(c).sub(A).normalize(), goal.sub(A).normalize()));
+}
+function lookAround(rig, k) {
+  const l = rig.lk ||= { y: 0, p: 0 }, clamp = THREE.MathUtils.clamp;
+  l.y += ((rig.look?.y || 0) - l.y) * k; l.p += ((rig.look?.p || 0) - l.p) * k;
+  if (Math.abs(l.y) < .01 && Math.abs(l.p) < .01) return;
+  rig.model.updateWorldMatrix(true, false);
+  const mq = rig.model.getWorldQuaternion(new THREE.Quaternion());
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(mq), side = new THREE.Vector3(1, 0, 0).applyQuaternion(mq);
+  const head = clamp(l.y, -1.2, 1.2), pitch = clamp(l.p, -.7, .7);
+  for (const [name, y, p] of [['Spine1', l.y - head, 0], ['Neck', head * .4, pitch * .4], ['Head', head * .6, pitch * .6]])
+    turnBone(rig, rig.model.getObjectByName('mixamorig' + name), new THREE.Quaternion().setFromAxisAngle(up, y).multiply(new THREE.Quaternion().setFromAxisAngle(side, p)));
+}
 export function animateModel(rig, state, t, dt) {
   const moving = state === 'walk' || state === 'run', k = 1 - Math.exp(-(moving ? 10 : 7) * dt);
   const other = state === 'run' ? 'walk' : 'run';
@@ -219,21 +376,44 @@ export function animateModel(rig, state, t, dt) {
     rig.actions[state].time = rig.actions[other].time / rig.actions[other].getClip().duration * rig.actions[state].getClip().duration;
   for (const name in rig.actions) {
     const a = rig.actions[name], w = a.getEffectiveWeight();
-    a.setEffectiveWeight(w + ((name === state ? 1 : 0) - w) * k);
+    a.setEffectiveWeight(w + ((name === state ? 1 : 0) - w) * (state.startsWith('passion') ? 1 : k));
   }
   if (rig.saved) for (const [bone, q] of rig.saved) bone.quaternion.copy(q);
   rig.saved = [];
   rig.mixer.update(dt);
+  if (rig.kind === 'male') {
+    rig.model.traverse(o => {
+      if (o.isMesh && o.material.userData.yoga) {
+        o.material.userData.yoga.value = state === 'yoga' ? 1 : 0;
+      }
+    });
+  }
+  if (rig.kind === 'female') {
+    rig.model.traverse(o => {
+      if (o.isMesh && o.userData.outfitPart === 'material4') {
+        o.visible = state !== 'yoga';
+      }
+      if (o.isMesh && o.userData.outfitPart === 'material3') {
+        o.visible = state !== 'yoga';
+      }
+    });
+  }
   if (rig.sync?.actions && (state === 'walk' || state === 'run')) {
     const lead = rig.sync.actions[state];
     rig.actions[state].time = lead.time / lead.getClip().duration * rig.actions[state].getClip().duration;
     rig.mixer.update(0);
   }
   if (rig.hand >= 0 && rig.point) aim(rig);
+  if (['idle', 'walk', 'run', 'jump', 'sit'].includes(state)) lookAround(rig, 1 - Math.exp(-12 * dt));
   if (rig.fp && !rig.holding && rig.hand < 0 && ['idle', 'walk', 'run', 'jump'].includes(state))
     for (const [bone, q] of rig.fpArms) { rig.saved.push([bone, bone.quaternion.clone()]); bone.quaternion.copy(q); }
   if (rig.holding) for (const [bone, q] of (rig.piggy ? rig.gripBack : rig.grip)) { rig.saved.push([bone, bone.quaternion.clone()]); bone.quaternion.copy(q); }
   if (state === 'bow') { rig.actions.bow.time = t % 3; rig.mixer.update(0); }
   if (state === 'dance' || state === 'kiss' || state === 'hug' || state === 'slow' || state === 'tight') { rig.actions[state].time = state === 'dance' ? t % 4 : state === 'slow' ? t % 8 : Math.min(t, state === 'tight' ? 7.9 : 5.9); rig.mixer.update(0); } // shared clock
-  rig.model.rotation.x += ((state === 'run' ? .16 : rig.piggy ? .14 : 0) - rig.model.rotation.x) * k;
+  const kissing = state.startsWith('passion');
+  if (kissing) { rig.actions[state].time = t % 8; rig.mixer.update(0); }
+  if (kissing) rig.shut && (rig.shut.value = 1);
+  if (rig.shut) rig.shut.value += ((kissing || state === 'kiss' ? 1 : 0) - rig.shut.value) * k;
+  rig.model.rotation.x += ((kissing ? rig.lay * Math.PI / 2 : rig.fp ? 0 : state === 'run' ? .16 : rig.piggy ? .14 : 0) - rig.model.rotation.x) * k;
+  if (kissing) rig.model.rotation.x = rig.lay * Math.PI / 2; // already lying, not tipping over
 }

@@ -6,7 +6,7 @@ const add = (geo, color, y, Mat = THREE.MeshLambertMaterial, parent = scene) => 
 };
 
 // The giant tree
-obstacles.push({ x: 0, z: 0, r: 2.1 });
+obstacles.push({ x: 0, z: 0, r: 2.4 });
 add(new THREE.CylinderGeometry(.35, .5, 2, 8), 0x4a3128, 1);
 const bulbs = [];
 [[2.8, 2.6, 2.7], [2.3, 2.4, 4], [1.8, 2.2, 5.3], [1.2, 2, 6.5]].forEach(([r, h, y]) => {

@@ -15,16 +15,16 @@ function add(parent, geo, color, x, y, z, rx = 0, rz = 0) {
 const group = (x, z) => { const g = new THREE.Group(); g.position.set(x, heightAt(x, z), z); scene.add(g); return g; };
 const ball = r => new THREE.SphereGeometry(r, 20, 14);
 
-const pickups = BALLS.map(([x, z]) => { const g = group(x, z); add(g, ball(.24), 0xf4f8ff, 0, .24, 0); add(g, new THREE.TorusGeometry(.42, .025, 6, 24), 0x8fd0ff, 0, .06, 0, Math.PI / 2); return g; });
+const pickups = BALLS.map(([x, z]) => { const g = group(x, z); add(g, ball(.24), 0xf4f8ff, 0, .24, 0).userData.cull = true; return g; });
 for (const b of BENCHES) {
-  const g = group(b.x, b.z); g.rotation.y = b.r; obstacles.push({ x: b.x, z: b.z, r: .8 });
+  const g = group(b.x, b.z); g.userData.cull = true; g.rotation.y = b.r; obstacles.push({ x: b.x, z: b.z, r: .5, hw: .95, hd: .45, a: b.r });
   for (const z of [-.18, .02, .22]) add(g, new THREE.BoxGeometry(1.8, .07, .18), 0x7a4a2a, 0, .52, z);
   for (const y of [.85, 1.08]) add(g, new THREE.BoxGeometry(1.8, .17, .06), 0x7a4a2a, 0, y, -.33, -.1);
   for (const x of [-.82, .82]) { add(g, new THREE.BoxGeometry(.09, .52, .55), 0x25262c, x, .26, 0); add(g, new THREE.BoxGeometry(.09, .7, .08), 0x25262c, x, .85, -.34, -.1); }
 }
 
 // Snowman: three stacked balls plus accessories
-const man = group(MAN.x, MAN.z); obstacles.push({ x: MAN.x, z: MAN.z, r: .8 });
+const man = group(MAN.x, MAN.z); man.userData.cull = true; obstacles.push({ x: MAN.x, z: MAN.z, r: .8 });
 add(man, new THREE.RingGeometry(.9, 1, 32), 0x8fd0ff, 0, .07, 0, -Math.PI / 2);
 const parts = [[.62, .55], [.44, 1.4], [.3, 2]].map(([r, y]) => add(man, ball(r), 0xeef4ff, 0, y, 0));
 const acc = { hat: new THREE.Group(), scarf: new THREE.Group(), nose: new THREE.Group(), arms: new THREE.Group() };

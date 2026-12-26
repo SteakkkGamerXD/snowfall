@@ -13,7 +13,7 @@ import { useModel, animateModel } from './mixamo.js';
 const skinMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .75, map: clothing() });
 skinMat.onBeforeCompile = sh => sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>',
   '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * .12;');
-const shadowMat = new THREE.MeshBasicMaterial({ color: 0x0a1230, transparent: true, opacity: .25, depthWrite: false });
+export const shadowMat = new THREE.MeshBasicMaterial({ color: 0x0a1230, transparent: true, opacity: .25, depthWrite: false });
 
 function shape(g, hex, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) {
   if (!g.userData.cell) cell(g, 0);

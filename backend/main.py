@@ -24,10 +24,10 @@ for i in range(70):  # same spiral as the client
     if math.hypot(x - LAVA[0], z - LAVA[1]) > 4:
         BALLS.append((x, z))
 gone, bags = {}, {}  # per room: collected snowballs and inventories
-HOUSES = [(-60, -28), (56, -44), (6, -70)]
-BEDS = {"b": (-9, 4), **{k: (x - 2.2, z - 1.6) for k, (x, z) in zip("efi", HOUSES)}}
-SEATS = {"c": (6, 10), "d": (-11, -9), **{k: (x + 1.7, z + 0.2) for k, (x, z) in zip("ghj", HOUSES)}}
-DURATION = {"dance": 20000, "kiss": 6000, "hug": 7000, "slow": 24000, "tight": 8000}
+HOUSES = [(-60, -28), (56, -44), (6, -70), (-105, 45), (95, 65), (-35, 112)]
+BEDS = {"b": (-9, 4), **{k: (x - 2.2, z - 1.6) for k, (x, z) in zip("efiklm", HOUSES)}}
+SEATS = {"c": (6, 10), "d": (-11, -9), **{k: (x + 1.7, z + 0.2) for k, (x, z) in zip("ghjnop", HOUSES)}}
+DURATION = {"dance": 20000, "kiss": 6000, "passion": 14000, "hug": 7000, "slow": 24000, "tight": 8000}
 
 def save():
     tmp = STORE.with_suffix(".tmp")
@@ -61,7 +61,10 @@ async def cast(players, msg, skip=None):
                 pass
 
 def public(p):
-    return {k: p[k] for k in ("id", "name", "char", "x", "y", "z", "r", "a", "holds", "seat", "back")}
+    return {k: p[k] for k in (
+        "id", "name", "char", "x", "y", "z", "r",
+        "a", "holds", "seat", "back", "yoga"
+    )}
 
 def free(p):
     return p["pair"] is None and p["holds"] is None and p["held"] is None and p["seat"] is None and p["hand"] is None and time.time() > p["flying"]
@@ -117,12 +120,13 @@ async def seats(players, me, what, ride):
     now, taken = time.time(), {p["seat"] for p in players.values()}
     async def put(p, seat):
         p["seat"] = seat
+        p["yoga"] = False   # reset whenever they get in or out
         await cast(players, {"type": "seat", "id": p["id"], "seat": seat, "x": p["x"], "z": p["z"]})
     if what in ("sleigh", "bed", "bench"):
         spots = {"s": (ride["x"], ride["z"])} if what == "sleigh" else BEDS if what == "bed" else SEATS
         if me["seat"] and me["seat"][0] in spots:
             cx, cz = spots[me["seat"][0]]
-            me["x"], me["z"] = (cx + 1.8, cz) if what != "bench" else (cx, cz - 1.1 if me["seat"][0] in "ghj" else cz + 1)
+            me["x"], me["z"] = (cx + 1.8, cz) if what != "bench" else (cx, cz - 1.1 if me["seat"][0] in "ghjnop" else cz + 1)
             await put(me, None)
         elif free(me):
             kind = min(spots, key=lambda k: math.hypot(me["x"] - spots[k][0], me["z"] - spots[k][1]))
@@ -168,6 +172,15 @@ async def act(players, me, what, ride):
         return
     if what in ("jig", "gcheer", "bench", "sleigh", "bed", "cuddle", "roll", "wave", "cheer", "bow"):
         return await seats(players, me, what, ride)
+    if what == "yoga":
+        if me["seat"] and me["seat"][0] in BEDS:
+            me["yoga"] = not me.get("yoga", False)
+            await cast(players, {
+                "type": "yoga",
+                "id": me["id"],
+                "yoga": me["yoga"]
+            })
+        return
     if me["seat"]:
         return
     if me["pair"] is not None:
@@ -224,7 +237,8 @@ async def socket(ws: WebSocket):
         me = players[slot] = {"ws": ws, "id": slot, "name": str(join.get("name") or "Wanderer")[:16],
                               "char": "female" if join.get("char") == "female" else "male",
                               "x": (slot % 4) * 1.2 - 1.8, "y": 0, "z": SPAWN_Z + slot // 4, "r": math.pi,
-                              "a": "idle", "holds": None, "held": None, "back": False, "seat": None, "hand": None, "lead": False, "pair": None, "until": 0, "flying": 0}
+                              "a": "idle", "holds": None, "held": None, "back": False, "seat": None, "hand": None, "lead": False, "pair": None, "until": 0,
+"flying": 0, "yoga": False}
         owner = secrets.compare_digest(str(join.get("key", "")).encode(), rooms[code]["key"].encode())
         await ws.send_json({"type": "welcome", "code": code, "owner": owner, "you": public(me),
                             "others": [public(p) for p in players.values() if p is not me],
@@ -237,18 +251,22 @@ async def socket(ws: WebSocket):
             kind = m.get("type")
             if me["pair"] is not None and time.time() > me["until"]:
                 await unpair(players, me)
-            if kind == "ride" and me["seat"] == "s0":
+            if kind == "look":
+                y, p = float(m["y"]), float(m["p"])
+                if math.isfinite(y) and math.isfinite(p):
+                    await cast(players, {"type": "look", "id": me["id"], "y": max(-2, min(2, y)), "p": max(-1, min(1, p))}, slot)
+            elif kind == "ride" and me["seat"] == "s0":
                 for k in ("x", "z", "r"):
                     v = float(m[k])
                     if math.isfinite(v):
-                        rides[code][k] = v if k == "r" else max(-90, min(90, v))
+                        rides[code][k] = v if k == "r" else max(-230, min(230, v))
                 me["x"], me["z"] = rides[code]["x"], rides[code]["z"]
                 await cast(players, {"type": "ride", **rides[code]}, slot)
             elif kind == "state" and (me["hand"] is None or me["lead"]) and me["seat"] is None and me["pair"] is None and me["held"] is None and time.time() > me["flying"]:
                 for k in ("x", "y", "z", "r"):
                     v = float(m[k])
                     if math.isfinite(v):
-                        me[k] = max(-95, min(95, v))
+                        me[k] = max(-235, min(235, v))
                 me["a"] = m["a"] if m.get("a") in ("idle", "walk", "run", "jump") else "idle"
                 await cast(players, {"type": "state", "player": public(me)}, slot)
                 if (o := players.get(me["hand"])):

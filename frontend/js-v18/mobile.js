@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id);
 export const touch = matchMedia('(pointer: coarse)').matches;
 
-const SOCIAL = ['dance', 'kiss', 'hug', 'tight', 'slow', 'piggy', 'carry', 'hold', 'wave', 'cheer', 'bow', 'jig', 'gcheer'];
+const SOCIAL = ['dance', 'kiss', 'passion', 'hug', 'tight', 'slow', 'piggy', 'carry', 'hold', 'wave', 'cheer', 'bow', 'jig', 'gcheer'];
 const SHORT = { tight: 'Tight hug', slow: 'Slow dance', carry: 'Carry', hold: 'Hold hands', jig: 'Group dance', gcheer: 'All cheer',
   hat: 'Hat', scarf: 'Scarf', nose: 'Face', arms: 'Arms', pick: 'Pick up', place: 'Place', melt: 'Rebuild' };
 
@@ -118,7 +118,7 @@ export function updateMobile(me, acts, running) {
     let name = b.dataset.name;
     if (holding && act === 'carry') name = 'Put down';
     if (linked && act === 'hold') name = 'Let go';
-    if ((act === 'sleigh' && seated === 's') || (act === 'bed' && 'befi'.includes(seated || '-')) || (act === 'bench' && 'cdghj'.includes(seated || '-'))) name = 'Get up';
+    if ((act === 'sleigh' && seated === 's') || (act === 'bed' && 'befiklm'.includes(seated || '-')) || (act === 'bench' && 'cdghjnop'.includes(seated || '-'))) name = 'Get up';
     if (b.dataset.shown !== name) { b.dataset.shown = name; b.innerHTML = tile(b.dataset.icon, name); b.setAttribute('aria-label', name); }
     if (home === drawer && !b.hidden) stored++;
   }
